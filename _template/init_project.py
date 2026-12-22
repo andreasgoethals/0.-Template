@@ -23,7 +23,6 @@ from urllib.parse import urlsplit
 
 #: `parents[1]`, because this file is `<repo>/_template/init_project.py`.
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TEMPLATE_DOC = REPO_ROOT / "docs" / "TEMPLATE.md"
 
 DEFAULT_AUTHOR = "Andreas Goethals"
 DEFAULT_EMAIL = "andreas.goethals@kuleuven.be"
@@ -50,11 +49,27 @@ TEXT_SUFFIXES = frozenset(
     }
 )
 
-#: Never touched. `_template/` is about to be deleted, and its own documentation quotes
-#: placeholders as examples, which substitution would destroy.
+# Apply the same exclusions in archives that have no Git index.
+PRIVATE_FILES = {
+    "agents.md",
+    "agents.override.md",
+    "agents_memory.md",
+    "claude.md",
+    "claude.local.md",
+    "gemini.md",
+    "template.md",
+    "vsc.md",
+    "history.md",
+    "copilot-instructions.md",
+}
 SKIP_DIRS = frozenset(
     {
         ".git",
+        ".agents",
+        ".claude",
+        ".codex",
+        ".cursor",
+        "docs",
         "_template",
         "tfm-library",
         "vsc-library",
@@ -176,7 +191,7 @@ def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
         "REPO_NAME": repo,
         # Use a lower-case alphanumeric distribution name consistently.
         "PACKAGE_NAME": package,
-        # Environment-variable prefix, e.g. CREDITICL_STAGING_ROOT.
+        # Environment-variable prefix, e.g. MY_STUDY_PROJECT_ROOT.
         "PROJECT_UPPER": re.sub(r"[^A-Z0-9]", "_", project.upper()),
         "AUTHOR": args.author,
         "EMAIL": args.email,
@@ -207,7 +222,8 @@ def text_files() -> list[Path]:
         dirs[:] = [
             name
             for name in dirs
-            if name not in SKIP_DIRS
+            if name.casefold() not in SKIP_DIRS
+            and (base / name) != REPO_ROOT / ".github" / "instructions"
             and not (base / name).is_symlink()
             and not (
                 getattr((base / name).lstat(), "st_file_attributes", 0)
@@ -218,6 +234,9 @@ def text_files() -> list[Path]:
             and (base / name).resolve() not in submodules
         ]
         for name in files:
+            key = name.casefold()
+            if key in PRIVATE_FILES or key.startswith(".env") or key.endswith(".local.yaml"):
+                continue
             path = base / name
             if not path.is_symlink() and (
                 path.suffix.lower() in TEXT_SUFFIXES or path.name.startswith(".")
@@ -265,53 +284,28 @@ def substitute(values: dict[str, str], *, dry_run: bool) -> tuple[list[str], lis
 
 
 def next_steps(project: str, values: dict[str, str]) -> str:
-    """The steps this script deliberately does not take, because each reaches outside."""
+    """Show the remaining steps without installing packages or touching Git."""
     state, advice = submodule_state()
     return f"""
-{"=" * 74}
-{project} initialised in {REPO_ROOT}
-{"=" * 74}
+{project} initialized in {REPO_ROOT}
 
-Nothing was installed, committed, pushed, or deleted. Run these yourself, in order.
-Use one command per line in Windows PowerShell 5.1.
+Check the names and publication details with git diff.
+Repository: {values["REPO_NAME"]}    Work folder: {values["WORK_NAME"]}
+Paper folder: {values["PAPER_NAME"]} (created separately)
+Reference library: {state} — {advice}
 
-  1. Confirm repository folder, work and sibling paper names in README.md.
-     Keep _template until verification. No paper folder or files were created.
+From the repository root, run these commands with Python 3.12 and uv available.
 
-  2. External environment (local only, Python 3.12 and uv on PATH)
-     python -B -m src.utils.dev paths
-     python -B -m src.utils.dev lock --python 3.12
-     python -B -m src.utils.dev sync --locked --extra dev
-     Use project-uv instead of python -B -m src.utils.dev for matching default work names.
+    python -B -m src.utils.dev paths
+    python -B -m src.utils.dev lock --python 3.12
+    python -B -m src.utils.dev sync --locked --extra dev
+    python -B -m src.utils.dev run --locked --extra dev python -m pytest -q
+    python -B -m src.utils.dev run --locked --extra dev python -m ruff check .
+    python -B -m src.utils.dev run --locked --extra dev python -m ruff format --check src scripts tests
 
-  3. VSC Library (read-only, mandatory)
-     state: {state} — {advice}
-     Optional TFM/DM libraries and VSC SIF policy: docs/TEMPLATE.md and docs/VSC.md.
-
-  4. Check it runs.
-     python -B -m src.utils.dev run --locked --extra dev python -m pytest -q
-     python -B -m src.utils.dev run --locked --extra dev python -m ruff check .
-     python -B -m src.utils.dev run --locked --extra dev python -m ruff format --check src scripts tests _template
-     python -B -m src.utils.dev run --locked --extra dev python -m scripts.experiment0
-     python -B -m src.utils.dev run --locked --extra dev python -m scripts.experiment0 --verify
-     python -B -m src.utils.dev run --locked --extra dev python -m src.utils.run_notebooks
-
-  5. Make it yours
-
-     README.md          replace everything ABOVE the last chapter. Keep that chapter.
-     docs/VSC.md        record site settings, resource measurements and validation criteria.
-     scripts/slurm/job.slurm    set resource and module directives for Leuven.
-     config/experiment0/        VSC validation configs; replace example.yaml.
-     src/visualize/style.py     define this project's shared plotting style.
-     notebooks/experiment0/example_analysis.ipynb   replace the synthetic reporting example.
-     docs/CHANGELOG.md          add the first project entry dated {values["DATE"]}.
-
-  6. First commit
-
-     Review git status. Stage only reviewed source, lock and safe summaries.
-     git commit -m "Initialise {project} from the repository template"
-
-Use docs/TEMPLATE.md as a starting point. Explain project-specific decisions in project docs.
+Describe the study and its reproduction steps in README.md and documentation/.
+After verification, remove _template/ from the initialized copy and review uv.lock.
+No installation, Git changes or file removal were performed by this command.
 """
 
 
@@ -319,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("project", help="the project name, e.g. CreditICL")
+    parser.add_argument("project", help="the project name, e.g. MyStudy")
     parser.add_argument(
         "--description",
         default=None,
@@ -342,8 +336,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="report, write nothing")
     args = parser.parse_args(argv)
 
-    if not TEMPLATE_DOC.is_file():
-        raise SystemExit(f"Missing project setup guide at {TEMPLATE_DOC}.")
     metadata = REPO_ROOT / "pyproject.toml"
     if metadata.exists() and not PLACEHOLDER_RE.search(metadata.read_text("utf-8")):
         raise SystemExit("Already initialized. Use a fresh template copy.")

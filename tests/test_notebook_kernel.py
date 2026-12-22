@@ -1,4 +1,4 @@
-"""Run a real fresh Jupyter kernel against isolated synthetic results."""
+"""Check inline and PDF rendering with a temporary in-memory notebook."""
 
 import json
 import sys
@@ -10,13 +10,11 @@ from jupyter_client import KernelManager
 from jupyter_client.kernelspec import KernelSpecManager
 from nbclient import NotebookClient
 
-from scripts.experiment0 import run
 from src.utils import paths
-from src.utils.config import load_config
 
 
 @pytest.mark.slow
-def test_example_kernel(isolated_output, monkeypatch):
+def test_fresh_kernel_output(isolated_output, monkeypatch):
     folder = isolated_output / "kernels" / "example"
     folder.mkdir(parents=True)
     spec = {
@@ -28,9 +26,21 @@ def test_example_kernel(isolated_output, monkeypatch):
     for key in ("IPYTHONDIR", "JUPYTER_RUNTIME_DIR", "MPLCONFIGDIR", "JUPYTER_CONFIG_DIR"):
         monkeypatch.setenv(key, str(isolated_output / key))
     monkeypatch.delenv("MPLBACKEND", raising=False)
-    run(load_config())
-    path = paths.notebooks_dir() / "experiment0/example_analysis.ipynb"
-    nb = nbformat.read(path, as_version=4)
+    nb = nbformat.v4.new_notebook(
+        cells=[
+            nbformat.v4.new_code_cell(
+                "%matplotlib inline\n"
+                "import matplotlib.pyplot as plt\n"
+                "from src.visualize import figures, style\n"
+                "style.apply()\n"
+                "save = figures.FigureSaver('report')\n"
+                "fig, ax = plt.subplots()\n"
+                "ax.plot([0, 1])\n"
+                "save(fig, 'line', caption='Line segment.')\n"
+            ),
+            nbformat.v4.new_code_cell("print('Output ready')"),
+        ]
+    )
     nbformat.validate(nb)
     km = KernelManager(
         kernel_name="example",
@@ -38,14 +48,14 @@ def test_example_kernel(isolated_output, monkeypatch):
     )
     try:
         NotebookClient(
-            nb, km=km, timeout=90, resources={"metadata": {"path": str(path.parent)}}
+            nb, km=km, timeout=90, resources={"metadata": {"path": str(paths.REPO_ROOT)}}
         ).execute()
     finally:
         if km.has_kernel:
             km.shutdown_kernel(now=True)
     cells = [c for c in nb.cells if c.cell_type == "code"]
     assert all(c.execution_count == i for i, c in enumerate(cells, 1))
-    assert sum("image/png" in out.get("data", {}) for c in cells for out in c.outputs) == 2
+    assert sum("image/png" in out.get("data", {}) for c in cells for out in c.outputs) == 1
     summary = "".join(o.text for o in cells[-1].outputs if o.output_type == "stream")
-    assert "best: variant B at 0.7597" in summary and str(Path.home()) not in summary
-    assert len(list(paths.figures_dir("experiment0/example_analysis").glob("*.pdf"))) == 2
+    assert "Output ready" in summary and str(Path.home()) not in summary
+    assert len(list(paths.figures_dir("report").glob("*.pdf"))) == 1

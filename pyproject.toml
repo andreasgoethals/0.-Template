@@ -39,7 +39,7 @@ Repository = "{{REPO_URL}}"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*"]
-exclude = ["tfm-library*", "vsc-library*", "dm-library*", "notebooks*", "data*", "output*", "checkpoints*", "docs*"]
+exclude = ["tfm-library*", "vsc-library*", "dm-library*", "notebooks*", "data*", "output*", "checkpoints*", "docs*", "documentation*"]
 
 [tool.uv]
 # Import src from the checkout. Avoid setuptools writing editable metadata into Drive.
@@ -53,6 +53,7 @@ extend-exclude = [
     "tfm-library", "vsc-library", "dm-library",
     # Generated output and notebook JSON are not source.
     "output",
+    "docs",
     "notebooks",
     ".venv",
     "venv",
@@ -70,7 +71,7 @@ minversion = "8.0"
 testpaths = ["tests"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 # Upstream snapshots and generated assets are not this project's tests.
-norecursedirs = ["tfm-library", "vsc-library", "dm-library", "output", "data", ".venv", "venv", "notebooks"]
+norecursedirs = ["tfm-library", "vsc-library", "dm-library", "output", "docs", "data", ".venv", "venv", "notebooks"]
 markers = [
     "slow: takes more than a few seconds",
     "gpu: requires CUDA; tests must explicitly check availability or be deselected",

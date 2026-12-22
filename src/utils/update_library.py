@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.commit and not args.update:
         parser.error("--commit requires --update")
     if not git("ls-files", "-s", "--", SUBMODULE).startswith("160000"):
-        print(f"{SUBMODULE} is not registered. See docs/TEMPLATE.md.")
+        print(f"{SUBMODULE} is not registered. Check the repository's submodule registrations.")
         return 1
     if not (REPO_ROOT / SUBMODULE).exists():
         print(f"{SUBMODULE}/ is registered but missing. Initialize it with:")
@@ -118,8 +118,7 @@ def main(argv: list[str] | None = None) -> int:
     # whatever else happened to be staged, and this script must only ever move the pin.
     git("commit", "-m", f"Bump {SUBMODULE} pin", "--", SUBMODULE)
     print(f"\npin recorded: {status()}")
-    print("Note the new pin in docs/CHANGELOG.md — a result depends on which literature it")
-    print("was checked against.")
+    print("Record the new pin with any results that depend on this revision.")
     return 0
 
 

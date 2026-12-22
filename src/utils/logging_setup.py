@@ -1,12 +1,4 @@
-"""One logger, configured once. Writes to the console and the experiment's logs/.
-
-Scheduler stdout follows the submission settings, including across requeues. A code-controlled
-`.log` under `output/<experiment>/logs/` gives each run a predictable debugging record.
-
-WHY `force=True`: a notebook cell that calls this twice would
-otherwise attach a second handler and print every line twice — which reads like the code
-running twice.
-"""
+"""Configure console and optional per-run file logging."""
 
 from __future__ import annotations
 
@@ -39,7 +31,7 @@ def setup(
 
     `run_id` names the file so a sweep's points do not overwrite each other. Without one the
     timestamp is the name, which is enough for an interactive session.
-    Pass `experiment="experiment1"` (or `experiment0/0a`) to keep each study's logs together.
+    Set an optional relative group name to keep related logs together.
     """
     global _CONFIGURED
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]

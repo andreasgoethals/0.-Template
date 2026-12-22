@@ -1,7 +1,6 @@
 """Exercise the local boundaries with no real assets or credentials."""
 
 import hashlib
-import json
 import os
 import subprocess
 from pathlib import Path
@@ -34,13 +33,28 @@ def test_input(isolated_output):
     assert raw_input("test.csv", hashlib.sha256(b"synthetic").hexdigest()) == path
 
 
-def test_invalid_config(monkeypatch, tmp_path):
-    path = tmp_path / "config.yaml"
-    monkeypatch.setattr(config, "config_path", lambda name: path)
-    for cfg in ({}, dict(seed=1, batch_size=0, draws=10, variants=[], version="v1", baseline=0.2)):
-        path.write_text(json.dumps(cfg))
-        with pytest.raises(ValueError):
-            config.load_config()
+@pytest.mark.parametrize("text", ["", "{}", "[]", "123", "null"])
+def test_invalid_config(monkeypatch, tmp_path, text):
+    monkeypatch.setattr(paths, "REPO_ROOT", tmp_path)
+    path = tmp_path / "config" / "settings.yaml"
+    path.parent.mkdir()
+    path.write_text(text)
+    with pytest.raises(ValueError, match="mapping"):
+        config.load_config("settings")
+
+
+def test_config_uses_explicit_name_and_project_fields(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "REPO_ROOT", tmp_path)
+    path = tmp_path / "config" / "group" / "settings.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("labels: [red, blue]\noptions: {enabled: true}\n")
+    expected = {"labels": ["red", "blue"], "options": {"enabled": True}}
+    assert config.load_config("group/settings") == expected
+    assert config.load_config("group/settings.yaml") == expected
+    with pytest.raises(FileNotFoundError):
+        config.load_config("absent")
+    with pytest.raises(TypeError):
+        config.load_config()
 
 
 def test_default_and_foreign_paths(monkeypatch, tmp_path):
@@ -102,17 +116,35 @@ def test_git_exceptions_and_tracked_files(tmp_path, monkeypatch):
     for name in (
         "data/raw/test.csv",
         "output/private.md",
-        "output/experiment0/results/x.npz",
-        "output/experiment0/logs/run.md",
+        "output/group/results/x.npz",
+        "output/group/logs/run.md",
         "checkpoints/test.bin",
         "models/download",
         "sub/.env",
+        "docs/unlisted/notes.md",
+        "docs/HISTORY.md",
+        "docs/any-file.yaml",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "agents.md",
+        "claude.md",
+        "TEMPLATE.md",
+        "VSC.md",
+        "history.md",
+        ".claude/settings.json",
+        ".github/copilot-instructions.md",
     ):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
         assert git("check-ignore", "-q", name).returncode == 0
-    for name in ("output/All_Results.md", "output/CAPTIONS.md", "uv.lock"):
+    (tmp_path / "documentation").mkdir()
+    for name in (
+        "output/All_Results.md",
+        "output/CAPTIONS.md",
+        "uv.lock",
+        "documentation/README.md",
+    ):
         (tmp_path / name).touch()
         assert git("check-ignore", "-q", name).returncode == 1
         assert git("add", name).returncode == 0
@@ -150,7 +182,7 @@ def test_foreign_work_is_not_cleanup_storage(isolated_output, monkeypatch):
 
 def test_duplicate_yaml_keys(tmp_path, monkeypatch):
     path = tmp_path / "test.yaml"
-    path.write_text("draws: 9\ndraws: 3\n")
+    path.write_text("options:\n  size: 9\n  size: 3\n")
     monkeypatch.setattr(config, "config_path", lambda name: path)
     with pytest.raises(ValueError, match="Duplicate"):
-        config.load_config()
+        config.load_config("settings")

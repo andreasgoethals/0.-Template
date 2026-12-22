@@ -95,22 +95,51 @@ def test_invalid_structured_output_prevents_all_writes(initializer, tmp_path):
     assert readme.read_text() == token("PROJECT_NAME")
 
 
-def test_unknown_token_is_a_cli_error_even_in_dry_run(initializer, tmp_path, monkeypatch):
-    doc = tmp_path / "docs" / "TEMPLATE.md"
+def test_unknown_public_token_is_a_cli_error_even_in_dry_run(initializer, tmp_path):
+    doc = tmp_path / "documentation" / "README.md"
     doc.parent.mkdir()
     doc.write_text(token("UNKNOWN_KEY"))
-    monkeypatch.setattr(initializer, "TEMPLATE_DOC", doc)
     assert initializer.main(["Example", "--dry-run"]) == 1
 
 
-def test_names_and_credential_url(initializer, tmp_path, monkeypatch):
+def test_private_notes_are_excluded_from_initialization(initializer, tmp_path, capsys):
+    public = tmp_path / "documentation" / "README.md"
+    public.parent.mkdir()
+    public.write_text(token("PROJECT_NAME"))
+    notes = []
+    for name in [
+        "docs/AGENTS.md",
+        "docs/arbitrary/notes.md",
+        "docs/scratch.py",
+        "docs/VSC.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "history.md",
+        ".claude/rules/example.md",
+        ".github/copilot-instructions.md",
+        ".env.local",
+        "settings.local.yaml",
+    ]:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(token("PROJECT_NAME") + token("PRIVATE_TOKEN"))
+        notes.append(path)
+    original = {p: p.read_bytes() for p in notes}
+    for options in (["--dry-run"], []):
+        assert initializer.main(["Example", *options]) == 0
+        assert {p: p.read_bytes() for p in notes} == original
+        out = capsys.readouterr().out
+        assert "PRIVATE_TOKEN" not in out and "docs/" not in out
+    assert public.read_text() == "Example"
+
+
+def test_names_and_credential_url(initializer, tmp_path):
     metadata = tmp_path / "pyproject.toml"
     metadata.write_text('name = "' + token("PACKAGE_NAME") + '"')
-    doc = tmp_path / "TEMPLATE.md"
+    doc = tmp_path / "README.md"
     doc.write_text(
         "|".join(token(key) for key in ["PROJECT_NAME", "REPO_NAME", "PAPER_NAME", "WORK_NAME"])
     )
-    monkeypatch.setattr(initializer, "TEMPLATE_DOC", doc)
     with pytest.raises(SystemExit, match="HTTPS"):
         initializer.main(["My Study", "--repo-url", "https://fixture@example.invalid/repo"])
     args = [

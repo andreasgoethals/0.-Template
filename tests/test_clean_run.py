@@ -66,7 +66,7 @@ def test_disposable_output_is_cleared_and_results_are_retained(isolated_output) 
     assert len(roots) == 2
     assert any("staging" in str(r) for r in roots)
     victims, retained = [], []
-    for experiment in ("experiment0/0a", "experiment1"):
+    for experiment in ("analysis/group", "experiment1"):
         for path in (
             logs_dir(experiment) / "run.log",
             results_dir("scores.csv", experiment=experiment),

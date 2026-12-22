@@ -71,7 +71,7 @@ def main(args):
         raise SystemExit("Do not bypass project routing.")
     project = tomllib.loads((paths.REPO_ROOT / "pyproject.toml").read_text("utf-8"))
     if "{" in project["project"]["name"]:
-        raise SystemExit("Initialize a new copy first. See _template/README.md.")
+        raise SystemExit("Initialize a new copy first. See documentation/README.md.")
     return subprocess.call(["uv", *args], env=environment(), cwd=paths.REPO_ROOT)
 
 

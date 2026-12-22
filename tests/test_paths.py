@@ -83,12 +83,12 @@ def test_relative_override_uses_repo_not_cwd(monkeypatch, tmp_path):
     "name",
     [
         "../escape",
-        "experiment0/../report",
+        "analysis/../report",
         r"nested\name",
         "/absolute",
         "C:/absolute",
-        "experiment0//report",
-        "experiment0/./report",
+        "analysis//report",
+        "analysis/./report",
         "",
         ".",
         "..",
@@ -111,7 +111,7 @@ def test_config_path_appends_the_suffix_once() -> None:
     assert paths.config_path("example.yaml").name == "example.yaml"
 
 
-@pytest.mark.parametrize("experiment", ["experiment1", "experiment0/0a"])
+@pytest.mark.parametrize("experiment", ["experiment1", "analysis/group"])
 @pytest.mark.parametrize("cluster", [False, True])
 def test_experiment_layout_on_both_tiers(tmp_path, monkeypatch, experiment, cluster):
     monkeypatch.setattr(paths, "REPO_ROOT", tmp_path / "repo")

@@ -46,10 +46,10 @@ def test_discovery_is_alphabetical(tmp_path, monkeypatch) -> None:
     stable — and discovered rather than listed, because a hard-coded list stops covering a
     notebook someone added."""
     monkeypatch.setattr(rn, "notebooks_dir", lambda: tmp_path)
-    for name in ("zeta", "experiment1/report", "experiment0/0a/report", "alpha"):
+    for name in ("zeta", "experiment1/report", "analysis/group/report", "alpha"):
         make_notebook(tmp_path / f"{name}.ipynb", ["print(1)"])
-    make_notebook(tmp_path / "experiment0/.ipynb_checkpoints/report.ipynb", ["print(1)"])
-    assert rn.discover() == ("alpha", "experiment0/0a/report", "experiment1/report", "zeta")
+    make_notebook(tmp_path / "analysis/.ipynb_checkpoints/report.ipynb", ["print(1)"])
+    assert rn.discover() == ("alpha", "analysis/group/report", "experiment1/report", "zeta")
 
 
 def test_discovery_can_be_overridden_for_a_partial_rerun(tmp_path, monkeypatch) -> None:
@@ -208,7 +208,7 @@ def test_partial_rerun_keeps_other_notebooks_reports(isolated_output, monkeypatc
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["smoke", "experiment0/0a/smoke"])
+@pytest.mark.parametrize("name", ["smoke", "analysis/group/smoke"])
 def test_end_to_end_a_notebook_saves_its_own_figure(isolated_output, monkeypatch, name) -> None:
     """The property the whole design rests on: the NOTEBOOK writes the files, so a runner
     execution and an interactive Run All produce the same thing.
@@ -259,3 +259,13 @@ def test_workers_use_all_allocated_cpus_without_a_four_worker_cap(monkeypatch):
     assert rn.worker_count(20, 3, 2) == 3
     with pytest.raises(ValueError, match="CPU budget"):
         rn.worker_count(20, 9, 2)
+
+
+def test_empty_workspace_creates_no_reports(isolated_output, monkeypatch, capsys):
+    folder = isolated_output / "notebooks"
+    folder.mkdir()
+    (folder / ".gitkeep").touch()
+    monkeypatch.setattr(rn, "notebooks_dir", lambda: folder)
+    assert rn.main([]) == 0
+    assert "No notebooks found" in capsys.readouterr().out
+    assert not rn.all_results_path().exists() and not rn.captions_path().exists()

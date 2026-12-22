@@ -60,7 +60,7 @@ def test_the_folder_is_cleared_before_anything_is_drawn(isolated_output, fig) ->
     [
         ("nb_a", "nb_b"),
         ("experiment1/report", "experiment2/report"),
-        ("experiment0/0a/report", "experiment0/0b/report"),
+        ("analysis/group/report", "analysis/other/report"),
     ],
 )
 def test_clearing_touches_only_this_notebook(isolated_output, fig, a_name, b_name) -> None:

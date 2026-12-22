@@ -1,8 +1,7 @@
 #!/bin/bash -l
-# Copy/adapt per experiment. Submit from DATA; all resource TODOs need measured values.
+# Fill resource directives for the selected workload and submit from the checkout.
 # Arguments: DATA_CHECKOUT SHARED_PROJECT_ROOT PROJECT_RUNTIME EXPECTED_COMMIT PYTHON_ARGS...
 # Runtime: a versioned PROJECT SIF; dependencies stay inside it to respect file-count quotas.
-# Pass --array=0-1 for the example. No default throttle. Use SLURM_ARRAY_TASK_ID.
 #SBATCH --job-name={{PACKAGE_NAME}}
 #SBATCH --account=TODO_credit_account
 #SBATCH --clusters=TODO_cluster
@@ -13,13 +12,13 @@
 # Use verified partition-default memory; explicit memory + CPUs can break Leuven srun.
 #SBATCH --time=TODO_walltime
 ##SBATCH --gpus-per-node=1
-# Create these directories before submission; Slurm opens logs before Bash runs.
-#SBATCH --output=output/experiment0/logs/%x_%A_%a.log
-#SBATCH --error=output/experiment0/logs/%x_%A_%a_error.log
+# Create output/logs before submission. Slurm opens logs before Bash runs.
+#SBATCH --output=output/logs/%x_%A_%a.log
+#SBATCH --error=output/logs/%x_%A_%a_error.log
 #SBATCH --open-mode=append
 set -euo pipefail
 
-[[ $# -ge 5 ]] || { echo "See docs/VSC.md for checkout, PROJECT, runtime, commit and Python arguments." >&2; exit 2; }
+[[ $# -ge 5 ]] || { echo "Usage: job.slurm CHECKOUT PROJECT_ROOT IMAGE.sif COMMIT PYTHON_ARGS..." >&2; exit 2; }
 for path in "$1" "$2" "$3"; do
     [[ "$path" = /* ]] || { echo "Paths must be absolute: $path" >&2; exit 2; }
 done

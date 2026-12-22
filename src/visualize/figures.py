@@ -1,26 +1,8 @@
-"""Saving figures. One folder per notebook, one PDF per figure, cleared before drawing.
+"""Save one numbered PDF per figure and keep captions in drawing order.
 
-    output/<experiment>/figures/<notebook>/01_<name>.pdf     vector, for the paper
-    output/<experiment>/figures/<notebook>/_figures.json     ordered captions
-
-Use the notebook's path relative to notebooks/, without .ipynb, as its identifier.
-For example, `experiment0/0a/report` mirrors its parents before `figures/report/`.
-
-PDF ONLY, AND SIZED FOR A4. The PDF is what the paper uses: vector, text embedded as TrueType so
-journal systems accept it, drawn at the width it will occupy on the A4 page (see
-`src/visualize/style.py`). The notebook *displays* each figure inline, so a reader sees them by
-scrolling the notebook — there is no second raster copy on disk to go stale.
-
-THE NOTEBOOK SAVES ITS OWN FIGURES, not the runner: a runner that captures them on the notebook's
-behalf only works inside the runner, so *Run All* in Jupyter — where figures are actually iterated
-on — produces nothing, and the two paths silently disagree.
-
-THE FOLDER IS CLEARED ON CONSTRUCTION, before anything is drawn, and only ever this notebook's
-own: a stale PDF beside a fresh one is how a paper ends up with a figure that no longer matches
-the code that made it.
-
-THE NUMBERED PREFIX makes alphabetical order equal drawing order, so `CAPTIONS.md` is rebuildable
-from disk without re-executing anything.
+A notebook ID is its relative path without the extension. Each notebook owns
+only the figures recorded in its manifest. Interactive and scripted runs use
+the same save function.
 """
 
 from __future__ import annotations
@@ -90,27 +72,7 @@ def clear(notebook: str) -> int:
 
 
 class FigureSaver:
-    """Saves every figure of ONE notebook, in order, with its caption.
-
-    Construct it in the notebook's setup cell, before anything is drawn:
-
-        from src.visualize import figures, style
-        style.apply()
-        save = figures.FigureSaver("experiment0/example_analysis")  # clears only its folder
-
-        fig, ax = plt.subplots()
-        ...
-        save(fig, "target_distribution",
-             caption="Histogram of the target, 40 bins, n = 12,043.")
-
-    THE CAPTION IS THE PAPER'S CAPTION. Write it to be pasted straight under the figure in the
-    manuscript: pure description — what is plotted, on what axes, from how much data. No
-    interpretation, no conclusion. The argument goes in the body text, and a caption that argues has
-    to be rewritten when the argument changes.
-
-    Passed at save time rather than kept in a central registry, so a caption lives next to the
-    figure it describes and cannot go stale when that figure is renamed.
-    """
+    """Save figures under the notebook's ID after validating its previous manifest."""
 
     def __init__(self, notebook: str, *, clear_first: bool = True) -> None:
         self.notebook = notebook

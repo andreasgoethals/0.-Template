@@ -1,4 +1,4 @@
-"""Check numerical identity, integrity, collection and recovery of experiment 0."""
+"""Exercise optional batch storage using small in-memory arrays and temporary directories."""
 
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -6,49 +6,56 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from scripts.experiment0 import run
-from src.utils import paths, results
-from src.utils.config import load_config
+from src.utils import results
+
+META = {"dataset": "fixture", "revision": 1}
+PLAN = {"count": 2, "metadata": META}
 
 
-def test_results_and_collection(tmp_path, isolated_output):
-    cfg = load_config()
-    source = results.directory(cfg)
-    assert source.is_relative_to(paths.project_root())
-    inventory = run(cfg)
-    assert inventory == run(cfg)
-    local = tmp_path / "local"
-    results.collect(source, inventory, cfg, local)
-    loaded = results.load(cfg, local)
+def write_pair(root):
+    results.publish(root, 0, np.array([3, 5], dtype="<i4"), **PLAN)
+    results.publish(root, 1, np.array([7], dtype="<i4"), **PLAN)
+    return results.verify(root, **PLAN)
 
-    # Reference draws are independent of the loader, batching and storage implementation.
-    rng = np.random.default_rng(20260811)
-    assert list(loaded) == ["variant A", "variant B", "variant C"]
-    params = [(0.72, 0.05), (0.76, 0.04), (0.69, 0.07)]
-    for values, (mean, std) in zip(loaded.values(), params, strict=True):
-        expected = rng.normal(mean, std, 2000)
-        assert values.shape == expected.shape and values.dtype == expected.dtype
-        assert values.tobytes() == expected.tobytes()
-    for name in inventory:
-        assert (local / name).read_bytes() == (source / name).read_bytes()
+
+@pytest.mark.parametrize("dtype", ["<i4", ">u2", "<f4", "<f8", "complex128", "bool"])
+def test_shape_dtype_and_order(tmp_path, dtype):
+    values = np.arange(12).reshape(3, 4).astype(dtype)[:, ::-1]
+    path = results.publish(tmp_path, 0, values, count=1, metadata=META)
+    read = results.read_batch(tmp_path, 0, count=1, metadata=META)
+    assert read.shape == values.shape and read.dtype == values.dtype
+    assert read.tobytes() == values.tobytes()
+    assert list(results.verify(tmp_path, count=1, metadata=META)) == [path.name]
+
+
+def test_verified_collection_and_resume(tmp_path):
+    source, local = tmp_path / "source", tmp_path / "local"
+    inventory = write_pair(source)
     with pytest.raises(ValueError, match="inventory"):
-        results.collect(source, {}, cfg, local)
-    first = local / results.filename(0)
-    first.write_bytes(b"independent")
+        results.collect(source, local, dict.fromkeys(inventory, "incorrect"), metadata=META)
+    assert not local.exists()
+    local.mkdir()
+    second = local / "batch-000001.npz"
+    second.write_bytes(b"independent")
     with pytest.raises(ValueError, match="Conflicting"):
-        results.collect(source, inventory, cfg, local)
-    assert first.read_bytes() == b"independent"
+        results.collect(source, local, inventory, metadata=META)
+    assert list(local.iterdir()) == [second] and second.read_bytes() == b"independent"
+    second.write_bytes((source / second.name).read_bytes())
+    stamp = second.stat().st_mtime_ns
+    results.collect(source, local, inventory, metadata=META)
+    results.collect(source, local, inventory, metadata=META)
+    assert second.stat().st_mtime_ns == stamp
+    assert results.verify(local, **PLAN) == inventory
+    assert all((local / name).read_bytes() == (source / name).read_bytes() for name in inventory)
 
 
 @pytest.mark.parametrize(
-    "defect", ["missing", "extra", "truncated", "swapped", "numpy", "sha256", "scores"]
+    "defect", ["missing", "extra", "truncated", "swapped", "numpy", "sha256", "values"]
 )
 def test_damage_refused_before_collection(tmp_path, defect):
-    cfg = load_config()
-    source = tmp_path / "source"
-    target = tmp_path / "local"
-    inventory = run(cfg, root=source)
-    path = source / results.filename(1)
+    source, target = tmp_path / "source", tmp_path / "local"
+    inventory = write_pair(source)
+    path = source / "batch-000001.npz"
     if defect == "missing":
         path.unlink()
     elif defect == "extra":
@@ -56,76 +63,69 @@ def test_damage_refused_before_collection(tmp_path, defect):
     elif defect == "truncated":
         path.write_bytes(b"")
     elif defect == "swapped":
-        path.write_bytes((source / results.filename(0)).read_bytes())
+        path.write_bytes((source / "batch-000000.npz").read_bytes())
     else:
         with np.load(path, allow_pickle=False) as archive:
-            scores = archive["scores"]
-            info = json.loads(archive["manifest"].item())
-        if defect == "scores":
-            scores[0, 0] += 1
+            values = archive["values"]
+            record = json.loads(archive["manifest"].item())
+        if defect == "values":
+            values[0] += 1
         else:
-            info[defect] = "changed"
-        np.savez_compressed(path, manifest=results.canonical(info), scores=scores)
+            record[defect] = "changed"
+        manifest = json.dumps(record, sort_keys=True, separators=(",", ":"))
+        np.savez_compressed(path, manifest=manifest, values=values)
     with pytest.raises(ValueError):
-        results.load(cfg, source)
+        results.verify(source, **PLAN)
     with pytest.raises(ValueError):
-        results.collect(source, inventory, cfg, target)
+        results.collect(source, target, inventory, metadata=META)
     assert not target.exists()
 
 
-def test_interrupted_run(tmp_path, monkeypatch):
-    cfg = load_config()
-    target = tmp_path / "results"
-    publish = results.publish
+def test_interrupted_publication_and_restart(tmp_path, monkeypatch):
+    first = results.publish(tmp_path, 0, np.array([3, 5], dtype="<i4"), **PLAN)
+    stamp = first.stat().st_mtime_ns
 
-    def interrupt(root, cfg, index, data):
-        if index:
-            raise InterruptedError
-        return publish(root, cfg, index, data)
+    def interrupt(*args):
+        raise InterruptedError
 
     with monkeypatch.context() as m:
-        m.setattr(results, "publish", interrupt)
+        m.setattr(results.os, "fsync", interrupt)
         with pytest.raises(InterruptedError):
-            run(cfg, root=target)
+            results.publish(tmp_path, 1, np.array([7]), **PLAN)
+    (partial,) = tmp_path.glob("*.partial")
     with pytest.raises(ValueError, match="Incomplete"):
-        results.load(cfg, target)
-    first = target / results.filename(0)
-    stamp = first.stat().st_mtime_ns
-    assert run(cfg, root=target) == run(cfg, root=tmp_path / "reference")
+        results.verify(tmp_path, **PLAN)
+    partial.unlink()
+    assert len(write_pair(tmp_path)) == 2
     assert first.stat().st_mtime_ns == stamp
 
 
-def test_parallel_resume_and_fail_closed(tmp_path):
-    cfg = load_config()
+def test_parallel_writers_and_conflicts(tmp_path):
     with ThreadPoolExecutor(2) as pool:
-        list(pool.map(lambda i: run(cfg, i, tmp_path), [1, 0]))
-    assert len(run(cfg, root=tmp_path)) == 2
-    path = tmp_path / results.filename(0)
-    with pytest.raises(ValueError):
-        run(dict(cfg, seed=8), root=tmp_path)
-    with pytest.raises(ValueError):
-        run(cfg, 2, tmp_path)
-    path.unlink()
-    claim = path.with_suffix(".lock")
+        list(pool.map(lambda i: results.publish(tmp_path, i, np.array([i]), **PLAN), [1, 0]))
+    assert len(results.verify(tmp_path, **PLAN)) == 2
+    with pytest.raises(ValueError, match="identity"):
+        results.verify(tmp_path, count=2, metadata={"revision": 2})
+    with pytest.raises(ValueError, match="identity"):
+        results.read_batch(tmp_path, 0, count=1, metadata=META)
+    for conflict in [np.array([5]), np.array([[0]]), np.array([0.0])]:
+        with pytest.raises(ValueError, match="Conflicting"):
+            results.publish(tmp_path, 0, conflict, **PLAN)
+    assert results.read_batch(tmp_path, 0, **PLAN).tolist() == [0]
+
+
+def test_refuse_bad_inputs_and_stale_claims(tmp_path):
+    for index in (-1, 2):
+        with pytest.raises(ValueError, match="index"):
+            results.publish(tmp_path, index, np.array([0]), **PLAN)
+    with pytest.raises(ValueError, match="positive"):
+        results.verify(tmp_path, count=0, metadata=META)
+    with pytest.raises(ValueError, match="numeric"):
+        results.publish(tmp_path, 0, np.array([None], dtype=object), **PLAN)
+    with pytest.raises(ValueError, match="metadata"):
+        results.publish(tmp_path, 0, np.array([1]), count=1, metadata={})
+    claim = tmp_path / "batch-000000.lock"
     claim.touch()
     with pytest.raises(FileExistsError):
-        run(cfg, 0, tmp_path)
-    claim.unlink()
-    run(cfg, 0, tmp_path)
-    path.write_bytes(b"truncated")
-    with pytest.raises(ValueError):
-        run(cfg, root=tmp_path)
-    assert path.read_bytes() == b"truncated"
-
-
-def test_uneven_batches_and_conflicts(tmp_path):
-    cfg = dict(load_config(), draws=13, batch_size=5)
-    assert len(run(cfg, root=tmp_path)) == 3
-    assert results.load(cfg, tmp_path)["variant A"].shape == (13,)
-    with pytest.raises(ValueError, match="Conflicting"):
-        results.publish(tmp_path, cfg, 0, np.zeros((3, 5)))
-    with pytest.raises(ValueError):
-        results.publish(tmp_path, cfg, 0, np.zeros((3, 5), dtype="f4"))
-    (tmp_path / "unverified.partial").touch()
-    with pytest.raises(ValueError):
-        results.verify(tmp_path, cfg)
+        results.publish(tmp_path, 0, np.array([0]), **PLAN)
+    assert list(tmp_path.iterdir()) == [claim]
