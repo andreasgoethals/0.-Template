@@ -160,3 +160,45 @@ def test_names_and_credential_url(initializer, tmp_path):
     assert tomllib.loads(metadata.read_text())["name"] == "my_study"
     with pytest.raises(SystemExit, match="Already"):
         initializer.main(args)
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "git@github.com:andreasgoethals/0.-Template.git",
+        "https://github.com/AndreasGoethals/0.-Template/",
+        "ssh://git@github.com/andreasgoethals/0.-Template.git",
+    ],
+)
+def test_source_origin_blocks_initialization_even_with_metadata_override(
+    initializer, tmp_path, monkeypatch, origin
+):
+    monkeypatch.setattr(initializer, "git", lambda *args: origin)
+    readme = tmp_path / "README.md"
+    readme.write_text(token("PROJECT_NAME"))
+    with pytest.raises(SystemExit, match="source template"):
+        initializer.main(["Study", "--repo-url", "https://example.org/study"])
+    assert readme.read_text() == token("PROJECT_NAME")
+
+
+def test_fork_uses_its_own_origin(initializer, monkeypatch):
+    monkeypatch.setattr(initializer, "git", lambda *args: "git@github.com:team/study.git")
+    assert initializer.detected_repo_url() == "https://github.com/team/study"
+
+
+def test_library_advice_distinguishes_pin_from_checkout(initializer, tmp_path, monkeypatch):
+    (tmp_path / ".git").mkdir()
+    pin = "a" * 40
+    answers = {}
+    monkeypatch.setattr(initializer, "git", lambda *args: answers.get(args, ""))
+    assert initializer.submodule_state()[0] == "MISSING"
+    answers["ls-files", "-s", "vsc-library"] = f"160000 {pin} 0\tvsc-library"
+    library = tmp_path / "vsc-library"
+    library.mkdir()
+    assert initializer.submodule_state()[0] == "pinned, empty"
+    (library / ".git").touch()
+    key = ("-C", "vsc-library", "rev-parse", "HEAD")
+    answers[key] = "b" * 40
+    assert initializer.submodule_state()[0] == "mismatch"
+    answers[key] = pin
+    assert initializer.submodule_state()[0] == "populated"

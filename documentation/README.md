@@ -5,20 +5,41 @@ For a project with an existing `uv.lock`, go straight to [Running the checks](#r
 
 ## Initialize a new project
 
-Create a repository with GitHub **Use this template** and clone it. Run the initializer only in
-that fresh copy. Replace the example names below. The first command previews the changes.
+Start each study from a fresh copy of the
+[template](https://github.com/andreasgoethals/0.-Template). Choose the owner and visibility first.
+
+- **Fork** to an eligible owner when you want the shared history. A fork of a public
+  repository is public and includes earlier revisions.
+- **For another project under the same owner or a private study**, use **Use this template**
+  when available. Otherwise start an empty repository from the tracked files of a reviewed
+  revision (`git archive`). Record that revision and its library pin before exporting.
+
+Clone the new repository and check `git remote -v`. Its `origin` must point to the study.
+Run the initializer only there. Replace the example names below. Preview before applying.
 
 ```sh
 python -B _template/init_project.py "My Study" --repo-name MyStudy --description "A short research question." --dry-run
 python -B _template/init_project.py "My Study" --repo-name MyStudy --description "A short research question."
 git diff
-git submodule update --init -- vsc-library
+git ls-files --stage -- vsc-library
 ```
 
 Review the repository URL, author, licence and package name. Run `python -B _template/init_project.py --help`
 for optional names and paths. The initializer leaves Git, package installation and file removal to you.
-The shared reference library is a pinned submodule. Check `git submodule status` against the
-repository's recorded revision.
+
+The shared reference library is a pinned submodule. If the last command shows mode `160000`,
+run `git submodule update --init -- vsc-library`. A file-only copy can retain `.gitmodules`
+without the pin. In that case, verify the library URL against the source revision, then
+restore the exact pin in the new repository. Replace `LIBRARY_COMMIT` with the full hash
+from `git ls-tree SOURCE_REVISION -- vsc-library` in the template checkout.
+
+```sh
+git update-index --add --cacheinfo 160000,LIBRARY_COMMIT,vsc-library
+git submodule update --init -- vsc-library
+```
+
+Check `git submodule status -- vsc-library` and review any staged change with `git diff --cached`.
+After setup the study owns its code and dependencies. Review later changes individually.
 
 Inspect the external work path and create the initial dependency lock. Use a separate directory
 for each checkout. The default is `~/Project Work/<checkout name>`. To customize it, set

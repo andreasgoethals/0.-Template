@@ -1,4 +1,4 @@
-"""Initialize a fresh repository created with GitHub's "Use this template".
+"""Initialize a fresh fork or independent copy of the research template.
 
     python -B _template/init_project.py RiskStudy --dry-run
     python -B _template/init_project.py RiskStudy
@@ -26,7 +26,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 DEFAULT_AUTHOR = "Andreas Goethals"
 DEFAULT_EMAIL = "andreas.goethals@kuleuven.be"
-DEFAULT_LIBRARY_URL = "https://github.com/andreasgoethals/VSC_Library.git"
 GITHUB_OWNER = "andreasgoethals"
 
 #: File types whose text is substituted. The guard is for the day someone adds an image — a
@@ -110,11 +109,7 @@ def git(*args: str) -> str:
 
 
 def detected_repo_url() -> str:
-    """This checkout's `origin`, as an https URL, or "".
-
-    The default rather than a name-based guess because the new repository is cloned, so `origin`
-    is *already* the right answer — including when its name differs from the project name.
-    """
+    """Return the checkout's origin for project metadata, or an empty string."""
     url = git("remote", "get-url", "origin")
     if not url:
         return ""
@@ -122,7 +117,7 @@ def detected_repo_url() -> str:
     if url.startswith("git@") and ":" in url:
         host, _, path = url.partition(":")
         url = f"https://{host.split('@', 1)[1]}/{path}"
-    return url.removesuffix(".git")
+    return url.rstrip("/").removesuffix(".git")
 
 
 def submodule_state() -> tuple[str, str]:
@@ -135,12 +130,14 @@ def submodule_state() -> tuple[str, str]:
     if not gitlink.startswith("160000"):
         return (
             "MISSING",
-            f"no submodule pin recorded. Add it once:\n"
-            f"       git submodule add {DEFAULT_LIBRARY_URL} vsc-library",
+            "restore the reviewed template revision's pin as described in documentation/README.md",
         )
     library = REPO_ROOT / "vsc-library"
-    if library.is_dir() and any(library.iterdir()):
-        return "populated", "nothing to do"
+    if (library / ".git").exists():
+        pin = gitlink.split()[1]
+        if git("-C", "vsc-library", "rev-parse", "HEAD") != pin:
+            return "mismatch", "inspect the checkout and recorded pin before changing either"
+        return "populated", "verify the working tree with git status --short -- vsc-library"
     return (
         "pinned, empty",
         "the pin came with the repository; initialize the shared VSC guidance:\n"
@@ -169,11 +166,12 @@ def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
         raise SystemExit("Use a letter first and a simple package name.")
     if paper.casefold() in {REPO_ROOT.name.casefold(), repo.casefold()}:
         raise SystemExit("Paper and repository must be separate.")
-    url = (
-        args.repo_url
-        or detected_repo_url()
-        or f"https://github.com/{GITHUB_OWNER}/{repo.replace(' ', '-')}"
-    )
+    origin = detected_repo_url()
+    # A metadata override must not turn the source checkout into a new study.
+    remote = urlsplit(origin)
+    if remote.hostname == "github.com" and remote.path.casefold() == f"/{GITHUB_OWNER}/0.-template":
+        raise SystemExit("Origin points to the source template. Clone the new project first.")
+    url = args.repo_url or origin or f"https://github.com/{GITHUB_OWNER}/{repo.replace(' ', '-')}"
     parsed = urlsplit(url)
     if (
         parsed.scheme != "https"
