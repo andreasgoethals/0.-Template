@@ -77,6 +77,44 @@ def test_default_and_foreign_paths(monkeypatch, tmp_path):
         paths.results_dir("../outside")
 
 
+@pytest.mark.parametrize("initializer", [True, False])
+def test_local_checks_use_lock_and_stop_on_failure(tmp_path, monkeypatch, initializer):
+    monkeypatch.setattr(paths, "REPO_ROOT", tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "study"\n', encoding="utf-8")
+    if initializer:
+        (tmp_path / "_template").mkdir()
+    calls = []
+    env = {"PROJECT_WORK_DIR": "external"}
+    monkeypatch.setattr(dev, "environment", lambda: env)
+
+    status = 0
+
+    def invoke(args, **kwargs):
+        assert kwargs == {"env": env, "cwd": tmp_path}
+        assert args[:7] == ["uv", "run", "--locked", "--extra", "dev", "python", "-m"]
+        calls.append(args[7:])
+        return status
+
+    monkeypatch.setattr(dev.subprocess, "call", invoke)
+    with pytest.raises(SystemExit, match="Missing uv.lock"):
+        dev.main(["check"])
+    (tmp_path / "uv.lock").touch()
+    with pytest.raises(SystemExit, match="no arguments"):
+        dev.main(["check", "--fix"])
+    assert calls == []
+    assert dev.main(["check"]) == 0
+    sources = ["src", "scripts", "tests"] + (["_template"] if initializer else [])
+    assert calls == [
+        ["pytest", "-q"],
+        ["ruff", "check", "."],
+        ["ruff", "format", "--check", *sources],
+    ]
+    calls.clear()
+    status = 3
+    assert dev.main(["check"]) == 3
+    assert calls == [["pytest", "-q"]]
+
+
 def test_claim_and_routing(tmp_path, monkeypatch):
     root = tmp_path / "Development & tests [1]"
     monkeypatch.setenv("PROJECT_WORK_DIR", str(root))

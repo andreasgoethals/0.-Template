@@ -296,10 +296,7 @@ From the repository root, run these commands with Python 3.12 and uv available.
 
     python -B -m src.utils.dev paths
     python -B -m src.utils.dev lock --python 3.12
-    python -B -m src.utils.dev sync --locked --extra dev
-    python -B -m src.utils.dev run --locked --extra dev python -m pytest -q
-    python -B -m src.utils.dev run --locked --extra dev python -m ruff check .
-    python -B -m src.utils.dev run --locked --extra dev python -m ruff format --check src scripts tests
+    python -B -m src.utils.dev check
 
 Describe the study and its reproduction steps in README.md and documentation/.
 After verification, remove _template/ from the initialized copy and review uv.lock.

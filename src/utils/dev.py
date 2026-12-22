@@ -48,12 +48,37 @@ def environment():
     return env
 
 
+def check():
+    """Run the project's local checks without updating the lock or rewriting source."""
+    if not (paths.REPO_ROOT / "uv.lock").is_file():
+        raise SystemExit("Missing uv.lock. Restore the project lock or create the initial one.")
+    sources = ["src", "scripts", "tests"]
+    if (paths.REPO_ROOT / "_template").is_dir():
+        sources.append("_template")
+    env = environment()
+    for command in (
+        ["pytest", "-q"],
+        ["ruff", "check", "."],
+        ["ruff", "format", "--check", *sources],
+    ):
+        print("Running", *command, flush=True)
+        status = subprocess.call(
+            ["uv", "run", "--locked", "--extra", "dev", "python", "-m", *command],
+            env=env,
+            cwd=paths.REPO_ROOT,
+        )
+        if status:
+            return status
+    print("Local tests, lint and formatting passed.")
+    return 0
+
+
 def main(args):
     if not args or args[0] == "paths":
         print(paths.work_dir())
         return 0
-    if args[0] not in {"lock", "sync", "run", "tree"}:
-        raise SystemExit("Use paths, lock, sync, run or tree.")
+    if args[0] not in {"lock", "sync", "run", "tree", "check"}:
+        raise SystemExit("Use paths, lock, sync, run, tree or check.")
     if any(
         a.split("=")[0]
         in {
@@ -72,6 +97,10 @@ def main(args):
     project = tomllib.loads((paths.REPO_ROOT / "pyproject.toml").read_text("utf-8"))
     if "{" in project["project"]["name"]:
         raise SystemExit("Initialize a new copy first. See documentation/README.md.")
+    if args[0] == "check":
+        if len(args) != 1:
+            raise SystemExit("check takes no arguments. Use run for individual commands.")
+        return check()
     return subprocess.call(["uv", *args], env=environment(), cwd=paths.REPO_ROOT)
 
 

@@ -5,14 +5,13 @@ For a project with an existing `uv.lock`, go straight to [Running the checks](#r
 
 ## Initialize a new project
 
-Start each study from a fresh copy of the
-[template](https://github.com/andreasgoethals/0.-Template). Choose the owner and visibility first.
+On the [template repository](https://github.com/andreasgoethals/0.-Template), choose
+**Use this template → Create a new repository**. Select the owner, study name and visibility.
+This creates an independent history and can be used for a private study.
 
-- **Fork** to an eligible owner when you want the shared history. A fork of a public
-  repository is public and includes earlier revisions.
-- **For another project under the same owner or a private study**, use **Use this template**
-  when available. Otherwise start an empty repository from the tracked files of a reviewed
-  revision (`git archive`). Record that revision and its library pin before exporting.
+Choose **Fork** under an eligible owner if you need the shared history. A fork of a public
+repository is public and includes earlier revisions. In either case, record the source
+revision and its library pin before initialization.
 
 Clone the new repository and check `git remote -v`. Its `origin` must point to the study.
 Run the initializer only there. Replace the example names below. Preview before applying.
@@ -56,12 +55,17 @@ where authorized inputs come from, how to reproduce the analysis and which outpu
 
 ## Running the checks
 
+From the repository root, run the following command after creating or restoring `uv.lock`.
+
 ```sh
-python -B -m src.utils.dev sync --locked --extra dev
-python -B -m src.utils.dev run --locked --extra dev python -m pytest -q
-python -B -m src.utils.dev run --locked --extra dev python -m ruff check .
-python -B -m src.utils.dev run --locked --extra dev python -m ruff format --check src scripts tests
+python -B -m src.utils.dev check
 ```
+
+The launcher uses the locked development dependencies. It runs pytest, Ruff lint and
+Ruff's formatting check in order. You see the output in your terminal. It stops at the
+first failure and returns that exit code. It leaves source formatting and the lock unchanged.
+To investigate a particular failure, run a single check, for example
+`python -B -m src.utils.dev run --locked --extra dev python -m pytest -x`.
 
 The launcher keeps the environment and tool caches outside the checkout. Select its Python
 interpreter and the same Jupyter kernel in your editor. The project imports `src.*` from the
