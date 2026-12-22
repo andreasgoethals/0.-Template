@@ -24,7 +24,7 @@ def launcher(tmp_path):
 
     source = Path(__file__).resolve().parents[1] / "scripts/slurm/job.slurm"
     script = tmp_path / "job.slurm"
-    content = source.read_text().replace("{{PROJECT_NAME}}", "Example")
+    content = source.read_text().replace("{{REPO_NAME}}", "Example")
     content = content.replace("{{PROJECT_UPPER}}", "EXAMPLE").replace("{{PACKAGE_NAME}}", "example")
     # Git Bash rewrites PATH at startup; install fake commands after that to isolate site calls.
     script.write_text('export PATH="$FAKE_BIN:$PATH"\n' + content, encoding="utf-8", newline="\n")

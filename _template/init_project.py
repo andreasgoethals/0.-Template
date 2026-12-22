@@ -24,6 +24,7 @@ import sys
 import tomllib
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 #: `parents[1]`, because this file is `<repo>/_template/init_project.py`.
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +45,7 @@ TEXT_SUFFIXES = frozenset(
 #: Never touched. `_template/` is about to be deleted, and its own documentation quotes
 #: placeholders as examples, which substitution would destroy.
 SKIP_DIRS = frozenset({".git", "_template", "tfm-library", "vsc-library", "dm-library", ".venv", "venv", "__pycache__",
-                       ".pytest_cache", ".ruff_cache", "output", "data", "runtimes", "cache"})
+                       ".pytest_cache", ".ruff_cache", "output", "data", "runtimes", "cache", "models", "checkpoints", "build", "dist"})
 
 #: Upper-case names only, never after a `$`: GitHub Actions expressions look like
 #: `${{ matrix.python-version }}`, which a naive substitution would destroy.
@@ -107,10 +108,31 @@ def submodule_state() -> tuple[str, str]:
 def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
     """Every placeholder value, derived from the project name plus the overrides."""
     today = date.today()
+    repo = args.repo_name or project
+    work = args.work_name or REPO_ROOT.name
+    paper = args.paper_name or project + " Paper"
+    package = args.package_name or re.sub(r"[^a-z0-9]", "", project.lower())
+    for name in (repo, work, paper, project):
+        if (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_ .-]{0,99}",name)
+                or name.endswith((" ", ".")) or name.casefold() == "_shared"
+                or re.fullmatch(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?",name)):
+            raise SystemExit("Use portable folder names with letters, digits, spaces, dots, _ or -.")
+    if not NAME_RE.fullmatch(package) or not project[0].isalpha():
+        raise SystemExit("Use a letter first and a simple package name.")
+    if paper.casefold() in {REPO_ROOT.name.casefold(),repo.casefold()}:
+        raise SystemExit("Paper and repository must be separate.")
+    url = args.repo_url or detected_repo_url() or f"https://github.com/{GITHUB_OWNER}/{repo.replace(' ', '-')}"
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.query or parsed.fragment or any(c.isspace() for c in url)):
+        raise SystemExit("Supply --repo-url with a clean public HTTPS repository URL.")
     return {
         "PROJECT_NAME": project,
+        "WORK_NAME": work,
+        "PAPER_NAME": paper,
+        "REPO_NAME": repo,
         # Use a lower-case alphanumeric distribution name consistently.
-        "PACKAGE_NAME": re.sub(r"[^a-z0-9]", "", project.lower()),
+        "PACKAGE_NAME": package,
         # Environment-variable prefix, e.g. CREDITICL_STAGING_ROOT.
         "PROJECT_UPPER": re.sub(r"[^A-Z0-9]", "_", project.upper()),
         "AUTHOR": args.author,
@@ -123,8 +145,7 @@ def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
         "YEAR": str(today.year),
         # DD-MM-YYYY: the changelog convention. Not ISO, deliberately — one format everywhere.
         "DATE": today.strftime("%d-%m-%Y"),
-        "REPO_URL": args.repo_url or detected_repo_url()
-                    or f"https://github.com/{GITHUB_OWNER}/{project}",
+        "REPO_URL": url,
     }
 
 
@@ -206,27 +227,24 @@ def next_steps(project: str, values: dict[str, str]) -> str:
 Nothing was installed, committed, pushed, or deleted. Run these yourself, in order.
 Windows PowerShell — ONE COMMAND PER LINE, `&&` is a parser error there.
 
-  1. Delete the template-only folder. It is not part of your project.
+  1. Confirm repository folder, work and sibling paper names in README.md.
+     Keep _template until verification. No paper folder or files were created.
 
-     Remove-Item -Recurse -Force _template
+  2. External environment (local only, Python 3.12 and uv on PATH)
+     python -B -m src.utils.dev paths
+     python -B -m src.utils.dev lock --python 3.12
+     python -B -m src.utils.dev sync --locked --extra dev
+     Use project-uv instead of python -B -m src.utils.dev for matching default work names.
 
-  2. Local environment (VSC dependencies must be in PROJECT SIF containers; see docs/VSC.md)
-
-     python -m venv .venv
-     .\\.venv\\Scripts\\Activate.ps1
-     pip install -e ".[dev]"
-
-  3. VSC Library — READ-ONLY in every project
+  3. VSC Library (read-only, mandatory)
      state: {state} — {advice}
-
-     Keep project-specific VSC choices in docs/VSC.md.
-     Optional TFM/DM libraries: see docs/TEMPLATE.md.
+     Optional TFM/DM libraries and VSC SIF policy: docs/TEMPLATE.md and docs/VSC.md.
 
   4. Check it runs.
-
-     python -m pytest -q
-     python -m ruff check .
-     python -m src.utils.run_notebooks
+     python -B -m src.utils.dev run --locked --extra dev python -m pytest -q
+     python -B -m src.utils.dev run --locked --extra dev python -m ruff check .
+     python -B -m src.utils.dev run --locked --extra dev python -m scripts.experiment0
+     python -B -m src.utils.dev run --locked --extra dev python -m src.utils.run_notebooks
 
   5. Make it yours
 
@@ -240,7 +258,7 @@ Windows PowerShell — ONE COMMAND PER LINE, `&&` is a parser error there.
 
   6. First commit
 
-     git add -A
+     Review git status. Stage only reviewed source, lock and safe summaries.
      git commit -m "Initialise {project} from the repository template"
 
 docs/TEMPLATE.md is a starting point, not a contract. Deviate where the work needs it — but
@@ -258,6 +276,10 @@ def main(argv: list[str] | None = None) -> int:
         help="one sentence: what the project is and what question it answers. Lands in "
              "README.md and pyproject.toml.",
     )
+    parser.add_argument("--repo-name", help="storage identifier and VSC checkout (default: project)")
+    parser.add_argument("--paper-name", help="sibling paper folder")
+    parser.add_argument("--package-name", help="distribution name (imports stay under src)")
+    parser.add_argument("--work-name", help="local workspace (default: current folder name)")
     parser.add_argument("--author", default=DEFAULT_AUTHOR)
     parser.add_argument("--email", default=DEFAULT_EMAIL)
     parser.add_argument("--repo-url", default=None,
@@ -266,15 +288,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="report, write nothing")
     args = parser.parse_args(argv)
 
-    if not NAME_RE.match(args.project):
-        # The name becomes a storage directory, a distribution name and an
-        # environment-variable prefix. A space or a dot fails in one of the three, usually last.
-        raise SystemExit(
-            f"invalid project name {args.project!r}: start with a letter, then letters, "
-            f"digits, '-' or '_' only."
-        )
     if not TEMPLATE_DOC.is_file():
         raise SystemExit(f"{TEMPLATE_DOC} is missing — it is the governing document.")
+    metadata = REPO_ROOT / "pyproject.toml"
+    if metadata.exists() and not PLACEHOLDER_RE.search(metadata.read_text("utf-8")):
+        raise SystemExit("Already initialized. Use a fresh template copy.")
     values = derive(args.project, args)
     print(f"{'DRY RUN — nothing will be written' if args.dry_run else 'initialising'} "
           f"in {REPO_ROOT}\n")

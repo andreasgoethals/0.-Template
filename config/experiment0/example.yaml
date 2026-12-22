@@ -1,5 +1,10 @@
-# Illustrative only; replace with this project's VSC validation configs and loader.
-name: example
-seed: 42
-logging:
-  level: INFO
+# Explicitly synthetic. This recipe reproduces the original notebook's RNG sequence.
+version: synthetic-v1
+seed: 20260811
+draws: 2000
+batch_size: 1000
+baseline: 0.70
+variants:
+  - [variant A, 0.72, 0.05]
+  - [variant B, 0.76, 0.04]
+  - [variant C, 0.69, 0.07]

@@ -164,7 +164,7 @@ def run_one(name: str, timeout: int = DEFAULT_TIMEOUT, threads: int = 1) -> Note
     if proc.returncode != 0:
         # Only the tail: a full traceback from twelve notebooks buries the one that matters.
         tail = "\n".join((proc.stderr or "").strip().splitlines()[-12:])
-        write_text(failure_path, tail)
+        write_text(failure_path, "Notebook failed. Inspect the local runner output.")
         return NotebookResult(name, False, time.time() - started, n_figs, tail)
     failure_path.unlink(missing_ok=True)
     return NotebookResult(name, True, time.time() - started, n_figs)
@@ -178,7 +178,7 @@ def run_one(name: str, timeout: int = DEFAULT_TIMEOUT, threads: int = 1) -> Note
 def _captured_text(name: str) -> str:
     failure = figures_dir(name) / FAILURE_FILE
     if failure.exists():
-        return "FAILED / INCOMPLETE\n" + failure.read_text(encoding="utf-8")
+        return "FAILED / INCOMPLETE. Review the private failure record."
     path = figures_dir(name) / STDOUT_FILE
     return path.read_text(encoding="utf-8") if path.is_file() else ""
 
@@ -351,6 +351,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.summaries_only:
+        names = tuple(sorted(set(discover()) | set(names)))
         print(f"Rebuilding summaries from disk for: {', '.join(names)}")
         print(f"  captions  -> {write_captions(names)}")
         print(f"  summaries -> {write_all_results(names)}")

@@ -13,8 +13,7 @@
 # ===========================================================================
 
 # --- Raw and processed data ------------------------------------------------
-# Raw data is irreplaceable and usually not ours to redistribute; processed data is a
-# cache that any preprocessing script rebuilds. Neither belongs in git history.
+# Raw and processed inputs may be irreplaceable or restricted. Protect separately.
 /data/**
 !/data/**/
 !/data/**/.gitkeep
@@ -31,7 +30,7 @@
 # them from a local run, not from git; the notebooks display them inline.
 
 # --- Model weights --------------------------------------------------------
-# Hundreds of MB each, and either downloaded from upstream or reproducible from a run.
+# Includes unique trained weights. Verify recovery outside Git.
 /checkpoints/**
 !/checkpoints/**/
 !/checkpoints/**/.gitkeep
@@ -74,6 +73,17 @@ Thumbs.db
 desktop.ini
 
 # --- Local secrets and overrides ------------------------------------------
-# Anchored: a project-level .env only, never a fixture called .env inside tests/.
-/.env
-/.env.local
+# Keep local secrets out of every folder, including test fixtures.
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.onnx
+*.h5
+*.npy
+/models/
+/agents/
+.coverage.*
+*.local.yaml

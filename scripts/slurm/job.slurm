@@ -2,7 +2,7 @@
 # Copy/adapt per experiment. Submit from DATA; all resource TODOs need measured values.
 # Arguments: DATA_CHECKOUT SHARED_PROJECT_ROOT PROJECT_RUNTIME EXPECTED_COMMIT PYTHON_ARGS...
 # Runtime: a versioned PROJECT SIF; dependencies stay inside it to respect file-count quotas.
-# Arrays: --array=0-9 by default, no % throttle; application selects SLURM_ARRAY_TASK_ID.
+# Pass --array=0-1 for the example. No default throttle. Use SLURM_ARRAY_TASK_ID.
 #SBATCH --job-name={{PACKAGE_NAME}}
 #SBATCH --account=TODO_credit_account
 #SBATCH --clusters=TODO_cluster
@@ -24,14 +24,16 @@ for path in "$1" "$2" "$3"; do
     [[ "$path" = /* ]] || { echo "Paths must be absolute: $path" >&2; exit 2; }
 done
 REPO=$(realpath "$1")
-export VSC_PROJECT_ROOT=$(realpath "$2")
+VSC_PROJECT_ROOT=$(realpath -e "$2")
+export VSC_PROJECT_ROOT
 export "{{PROJECT_UPPER}}_PROJECT_ROOT=$VSC_PROJECT_ROOT"
 RUNTIME=$(realpath "$3")
 [[ "$RUNTIME" == *.sif && -f "$RUNTIME" ]] || { echo "Runtime must be an existing PROJECT .sif container; unpacked environments are not allowed." >&2; exit 2; }
 EXPECTED_COMMIT=$4
 shift 4
-ASSETS="$VSC_PROJECT_ROOT/{{PROJECT_NAME}}"
-DATA=$(realpath "${VSC_DATA:?}")
+ASSETS="$VSC_PROJECT_ROOT/{{REPO_NAME}}"
+DATA=$(realpath -e "${VSC_DATA:?}")
+export VSC_DATA="$DATA"
 [[ "$REPO/" == "$DATA/"* ]] || { echo "Checkout must be on DATA." >&2; exit 2; }
 for protected in "$DATA" "${VSC_HOME:-}" "${VSC_SCRATCH:-}" "${VSC_SCRATCH_NODE:-}" \
                  "${VSC_SCRATCH_GPFS1:-}" "${VSC_SCRATCH_LUSTRE1:-}"; do
@@ -46,13 +48,20 @@ done
 cd "$REPO"
 # Refuse a checkout changed while the job waited; keep this revision frozen throughout execution.
 [[ "$(git rev-parse HEAD)" == "$EXPECTED_COMMIT" ]] || { echo "Checkout revision changed." >&2; exit 2; }
+[[ -z "$(git ls-files --others --exclude-standard -- src scripts config)" ]] || { echo "Untracked source." >&2; exit 2; }
 git diff --quiet HEAD || { echo "Tracked files or submodule pins changed." >&2; exit 2; }
 
 module load TODO_apptainer_module  # validate the host runtime/driver on the target nodes
-REPORTS="$DATA/{{PROJECT_NAME}}/output"
-mkdir -p "$REPORTS"
-WORK_ROOT="${VSC_SCRATCH_NODE:-${VSC_SCRATCH:?}}/{{PROJECT_NAME}}"
-mkdir -p "$WORK_ROOT"
+REPORTS="$DATA/{{REPO_NAME}}/output"
+# Resolve site mount aliases on the host before exporting container paths.
+if [[ -n "${VSC_SCRATCH_NODE:-}" ]]; then
+    VSC_SCRATCH_NODE=$(realpath -e "$VSC_SCRATCH_NODE")
+else
+    VSC_SCRATCH=$(realpath -e "${VSC_SCRATCH:?}")
+fi
+WORK_ROOT="${VSC_SCRATCH_NODE:-${VSC_SCRATCH:?}}/{{REPO_NAME}}"
+[[ ! -L "$WORK_ROOT" && ! -L "$ASSETS" && ! -L "$REPORTS" ]] || { echo "Refusing linked project directories." >&2; exit 2; }
+mkdir -p "$REPORTS" "$WORK_ROOT"
 WORK=$(mktemp -d "$WORK_ROOT/${SLURM_JOB_ID:?}_${SLURM_ARRAY_TASK_ID:-single}_XXXXXX")
 export TMPDIR="$WORK/tmp" XDG_CACHE_HOME="$WORK/cache" HF_HOME="$WORK/cache/huggingface"
 export APPTAINER_CACHEDIR="$WORK/apptainer-cache" APPTAINER_TMPDIR="$WORK/tmp"
@@ -62,11 +71,11 @@ export OPENBLAS_NUM_THREADS="$SLURM_CPUS_PER_TASK" BLIS_NUM_THREADS="$SLURM_CPUS
 export NUMEXPR_NUM_THREADS="$SLURM_CPUS_PER_TASK" OMP_MAX_ACTIVE_LEVELS=1
 
 # Host user-site packages must not silently supply dependencies missing from the image.
-export PYTHONNOUSERSITE=1
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR="$WORK/mpl"
 # Carry only explicit paths, resource identity and thread settings into the immutable image.
 for name in "{{PROJECT_UPPER}}_PROJECT_ROOT" VSC_DATA VSC_PROJECT_ROOT VSC_SCRATCH VSC_SCRATCH_NODE TMPDIR XDG_CACHE_HOME HF_HOME \
             OMP_NUM_THREADS MKL_NUM_THREADS OPENBLAS_NUM_THREADS BLIS_NUM_THREADS NUMEXPR_NUM_THREADS \
-            OMP_MAX_ACTIVE_LEVELS PYTHONNOUSERSITE CUDA_VISIBLE_DEVICES ${!SLURM_@}; do
+            OMP_MAX_ACTIVE_LEVELS PYTHONDONTWRITEBYTECODE MPLCONFIGDIR PYTHONNOUSERSITE CUDA_VISIBLE_DEVICES ${!SLURM_@}; do
     if [[ -v "$name" ]]; then export "APPTAINERENV_$name=${!name}"; fi
 done
 runner=(apptainer exec --cleanenv --bind "$REPO:$REPO:ro" --bind "$REPORTS:$REPORTS:rw"

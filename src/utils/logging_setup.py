@@ -11,7 +11,9 @@ running twice.
 from __future__ import annotations
 
 import logging
+import re
 import sys
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -41,9 +43,11 @@ def setup(
     path: Path | None = None
 
     if to_file:
+        if run_id is not None and not re.fullmatch(r"[a-zA-Z0-9_-]+", run_id):
+            raise ValueError("Invalid log run identifier")
         folder = logs_dir(experiment)
         folder.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:10]
         path = folder / (f"{run_id}_{stamp}.log" if run_id else f"{stamp}.log")
         handlers.append(logging.FileHandler(path, encoding="utf-8"))
 

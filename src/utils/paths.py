@@ -7,10 +7,13 @@ Filesystem suitability and quotas need cluster validation.
 from __future__ import annotations
 
 import os
+import stat
 import tempfile
 from pathlib import Path
 
-PROJECT_NAME = "{{PROJECT_NAME}}"
+PROJECT_NAME = "{{REPO_NAME}}"
+WORK_NAME = "{{WORK_NAME}}"
+PAPER_NAME = "{{PAPER_NAME}}"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROJECT_ENV_VARS = ("{{PROJECT_UPPER}}_PROJECT_ROOT", "VSC_PROJECT_ROOT")
 EXECUTION_ENV_VARS = ("{{PROJECT_UPPER}}_EXECUTION_ROOT", "VSC_EXECUTION_ROOT")
@@ -82,7 +85,9 @@ def execution_dir(*parts: str) -> Path:
 
 
 def data_root() -> Path:
-    return _env_path("VSC_DATA") or REPO_ROOT
+    # Site-provided mount aliases may be absent from a clean container.
+    root = _env_path("VSC_DATA")
+    return root.resolve() if root else REPO_ROOT
 
 
 def scratch_root() -> Path:
@@ -90,23 +95,81 @@ def scratch_root() -> Path:
     root = _env_path("VSC_SCRATCH_NODE") or _env_path("VSC_SCRATCH")
     if on_vsc() and root is None:
         raise ValueError("VSC_SCRATCH_NODE or VSC_SCRATCH is required for disposable work.")
-    return root or REPO_ROOT / "output" / "workspaces"
+    if on_vsc():
+        return root.resolve()
+    return checked_child(work_dir(), "scratch")
 
 
 def _relative_parts(name: str) -> tuple[str, ...]:
     parts = tuple(name.split("/"))
-    if any(p in {"", ".", ".."} for p in parts) or "\\" in name or ":" in name:
+    if any(p in {"", ".", ".."} or p.endswith((" ", ".")) for p in parts) or "\\" in name or ":" in name:
         raise ValueError("Use a relative identifier with / separators and no traversal.")
     return parts
 
 
 def _contained(root: Path, *parts: str) -> Path:
+    for part in parts:
+        _relative_parts(part)
     folder = root.joinpath(*parts)
-    # Figure cleanup must not follow a link into another notebook's files.
-    if (not folder.resolve().is_relative_to(root.resolve())
-            or folder.resolve() != root.resolve().joinpath(*parts)):
+    if folder.resolve() != root.resolve().joinpath(*parts):
         raise ValueError("Path escapes its location through a link.")
     return folder
+
+
+def reject_links(path: Path) -> None:
+    for item in (path, *path.parents):
+        if os.path.lexists(item) and (item.is_symlink() or
+                getattr(item.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError(f"Refusing linked path: {item}")
+
+
+def checked_child(root: Path, *parts: str) -> Path:
+    child = _contained(root, *parts)
+    reject_links(child)
+    return child
+
+
+def work_dir(*, claim: bool = False) -> Path:
+    """A local checkout owns one disjoint tree. Share the project-uv marker protocol."""
+    if on_vsc():
+        raise ValueError("Use VSC scratch and the PROJECT SIF on VSC.")
+    name = "Template" if WORK_NAME.startswith("{") else WORK_NAME
+    root = Path(os.environ.get("PROJECT_WORK_DIR", Path.home() / "Project Work" / name)).expanduser()
+    if (not root.is_absolute() or ".." in root.parts or root.is_relative_to(REPO_ROOT)
+            or REPO_ROOT.is_relative_to(root) or root == Path.home() / "Project Work"
+            or any(p.casefold() == "_shared" for p in root.parts)):
+        raise ValueError("Choose an absolute, separate project work directory.")
+    marker = checked_child(root, ".project-root")
+    if any((p / ".git").exists() or ((p / ".project-root").exists()
+           and Path((p / ".project-root").read_text("utf-8").strip()) != REPO_ROOT)
+           for p in root.parents):
+        raise ValueError("Do not nest work inside another project.")
+    if marker.exists():
+        if Path(marker.read_text("utf-8").strip()) != REPO_ROOT:
+            raise ValueError("Work directory belongs to another checkout. Set PROJECT_WORK_DIR.")
+    elif root.exists() and any(root.iterdir()):
+        raise ValueError("Refusing to claim nonempty unmanaged work directory.")
+    elif claim:
+        root.mkdir(parents=True, exist_ok=True)
+        with marker.open("x", encoding="utf-8") as handle:
+            handle.write(str(REPO_ROOT) + "\n")
+    return root
+
+
+def new_workspace(agent: str | None = None) -> Path:
+    """Allocate a private directory even for simultaneous runs of the same agent."""
+    if agent is not None and agent not in {"codex", "claude", "other"}:
+        raise ValueError("Unknown agent")
+    if on_vsc():
+        root = workspace_dir("runs")
+    else:
+        root = checked_child(work_dir(claim=True), "agents/" + agent if agent else "scratch")
+    root.mkdir(exist_ok=True, parents=True)
+    return Path(tempfile.mkdtemp(dir=root))
+
+
+def models_dir(*parts: str) -> Path:
+    return checkpoints_dir(*parts) if on_vsc() else checked_child(work_dir(claim=True), "models", *parts)
 
 
 def _under(root: Path, *parts: str) -> Path:
@@ -121,6 +184,7 @@ def _asset(*parts: str) -> Path:
 def outputs_dir(experiment: str | None = None) -> Path:
     """Compact DATA reports/logs; retained numerical results use results_dir()."""
     root = _under(data_root(), "output") if on_vsc() else REPO_ROOT / "output"
+    reject_links(root)
     return _contained(root, *_relative_parts(experiment)) if experiment is not None else root
 
 
@@ -172,17 +236,17 @@ def runtimes_dir(*parts: str) -> Path:
 
 def cache_dir(*parts: str) -> Path:
     """Reusable caches; temporary caches belong in workspace_dir()."""
-    return _asset("cache", *parts)
+    return _asset("cache", *parts) if on_vsc() else checked_child(work_dir(claim=True), "cache", *parts)
 
 
 def workspace_dir(run_id: str) -> Path:
-    root = _under(scratch_root()) if on_vsc() else scratch_root()
+    root = _under(scratch_root()) if on_vsc() else checked_child(work_dir(claim=True), "scratch")
     return _contained(root, *_relative_parts(run_id))
 
 
 def data_search_paths(*parts: str) -> list[Path]:
     staged = _asset("data", *parts)
-    local = REPO_ROOT.joinpath("data", *parts)
+    local = _contained(REPO_ROOT, "data", *parts)
     # A stale DATA copy must not silently substitute for authoritative PROJECT inputs.
     return [staged] if on_vsc() or staged == local else [local, staged]
 
@@ -192,7 +256,7 @@ def find_input(*parts: str) -> Path | None:
 
 
 def config_path(name: str) -> Path:
-    return REPO_ROOT / "config" / f"{name.removesuffix('.yaml')}.yaml"
+    return _contained(REPO_ROOT, "config", *_relative_parts(name.removesuffix(".yaml") + ".yaml"))
 
 
 def notebooks_dir() -> Path:

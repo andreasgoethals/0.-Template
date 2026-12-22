@@ -18,6 +18,20 @@ deviations. Keep project decisions in project docs; keep instructions and commen
 - Verify claims against actual source/evidence. Distinguish evaluated from supported behavior,
   local tests from VSC acceptance, and submitted jobs from completed validated results.
 
+## Local work
+
+- Inspect the implementation, prior decisions and active consumers first. Follow docs/TEMPLATE.md
+  for initialization, external uv, versioned batches, migration and reviewed cleanup. Preserve
+  efficient project-specific designs. Never run the initializer in an existing study.
+- Use project-uv from the matching checkout or python -B -m src.utils.dev with an absolute
+  PROJECT_WORK_DIR. Use locked dev dependencies. Never link an environment into the repository.
+  Use paths.new_workspace("codex"), "claude" or "other" for temporary work outside sync.
+  Remove only verified disposable work you own. No loose scripts in Drive or filesystem roots.
+- Use require_secret only at point of use with trusted process injection. No keys in files,
+  commands or logs. Test with synthetic values. Never edit Better BibTeX outputs.
+- Preserve unique work on every tier. Check inventory, recovery and consumers before removal.
+  Review notebook outputs and both Git summaries for privacy. Keep decisions and evidence here.
+
 ## VSC execution
 
 - Follow the development loop in `docs/TEMPLATE.md`: edit/test locally, review and push the
@@ -28,9 +42,9 @@ deviations. Keep project decisions in project docs; keep instructions and commen
   any deferred cleanup and its reason. Preserve active/queued/resumable consumers and retained assets.
 - Use one branch (normally `main`) locally/GitHub/VSC; preserve an existing project's branch.
   Protect active revisions without creating feature/test branches. For long waits, use an optional
-  temporary 30-minute progress monitor per TEMPLATE.md; assess logs/accounting/artifacts and delete
+  temporary 30-minute progress monitor per docs/VSC.md; assess logs/accounting/artifacts and delete
   the monitor after reporting terminal outcomes. Monitoring grants no new execution permissions.
-- Read TEMPLATE.md's VSC access workflow. The user runs `step ssh login --context VSC` and
+- Read docs/VSC.md for access. The user runs `step ssh login --context VSC` and
   completes MFA; check actual certificate expiry. Never open/automate login or schedule authentication reminders.
   If renewal is needed, ask for that command and wait. Access is shared only through the same
   local Windows account's configured agent, not automatically with cloud/other machines.
@@ -60,7 +74,7 @@ deviations. Keep project decisions in project docs; keep instructions and commen
   Automatically refill site submission capacity; never duplicate uncertain submissions.
 - Measure resources per task and keep workers × threads inside its allocation. Especially split
   long separable CPU work. Propose targeted throttles only with evidence or an explicit request;
-  explain all remaining site versus application limits. See TEMPLATE.md and docs/VSC.md.
+  explain all remaining site versus application limits. See docs/VSC.md.
 
 ## Organization and reporting
 
@@ -79,5 +93,5 @@ deviations. Keep project decisions in project docs; keep instructions and commen
 ## Verify before delivery
 
 Run `python -m pytest -q` and `python -m ruff check .`; also `python -m src.utils.run_notebooks`
-after notebook/visualization edits. No CI or hook runs these automatically. Check changed Bash
+after notebook/visualization edits, generating experiment 0 first in a synthetic checkout. No CI or hook runs these automatically. Check changed Bash
 syntax. Report actual results and limitations; never imply local tests establish live VSC acceptance.

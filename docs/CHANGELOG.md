@@ -1,5 +1,9 @@
 # Changelog
 
+## 22-12-2026
+
+- Separate external uv work from protected inputs and results. Add native experiment-0 batches, migration and collection checks, verified cleanup and fresh-kernel reporting. Consolidate deployment guidance in VSC.md.
+
 ## 03-11-2026
 
 - Support project-selected Lustre/GPFS durable storage with separate execution roots; document staging, migration acceptance, permissions and rollback without automatic data moves.

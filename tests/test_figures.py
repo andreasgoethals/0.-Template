@@ -151,3 +151,14 @@ def test_clear_returns_how_many_files_went(isolated_output, fig) -> None:
     save(fig, "b", caption="c")
     assert figures.clear("nb") == 3  # 2 pdfs + the manifest
     assert figures.clear("never_existed") == 0
+
+
+def test_private_pdf_and_modified_figure_survive(isolated_output,fig):
+    save = figures.FigureSaver("owner")
+    path = save(fig,"generated")
+    private = path.parent / "private.pdf"
+    private.write_bytes(b"personal")
+    path.write_bytes(b"annotated")
+    with pytest.raises(ValueError,match="Changed"):
+        figures.clear("owner")
+    assert path.read_bytes()==b"annotated" and private.read_bytes()==b"personal"

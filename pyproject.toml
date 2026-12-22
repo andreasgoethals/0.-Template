@@ -28,6 +28,8 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.6",
     "ipykernel>=6.29",
+    "nbclient>=0.10,<1",
+    "nbformat>=5.10,<6",
 ]
 
 [project.urls]
@@ -38,6 +40,10 @@ Repository = "{{REPO_URL}}"
 where = ["."]
 include = ["src*"]
 exclude = ["tfm-library*", "vsc-library*", "dm-library*", "notebooks*", "data*", "output*", "checkpoints*", "docs*"]
+
+[tool.uv]
+# Import src from the checkout. Avoid setuptools writing editable metadata into Drive.
+package = false
 
 [tool.ruff]
 line-length = 100

@@ -7,6 +7,10 @@ Contact: andreas.goethals@kuleuven.be · [Canonical template](https://github.com
 README/docs. Adapt deliberately and explain deviations. This file contains the portable policy;
 copying it into an existing repository does not authorize moving data or changing active campaigns.
 
+[Local development](#local-development) · [Results](#native-results-and-recovery) ·
+[Existing projects](#migrating-an-existing-repository) · [Cleanup](#cleanup-and-retirement) ·
+[Cluster runbook](VSC.md) · [Library pins](#shared-library-submodules)
+
 ## Layout
 
 ```text
@@ -29,18 +33,21 @@ copying it into an existing repository does not authorize moving data or changin
 │       ├── logs/                     compact .log files
 │       ├── manifests/                resolved configuration and provenance
 │       └── results/                  retained numerical results
+├── scripts/experiment0.py            synthetic batch execution and verification
 ├── scripts/slurm/job.slurm           experiment launcher; adapt resource/runtime TODOs
 ├── src/
-│   ├── data/loaders.py               project-defined loading/preprocessing
+│   ├── data/loaders.py               verified inputs and synthetic generation
 │   ├── utils/
 │   │   ├── paths.py                  storage policy and path resolution
+│   │   ├── dev.py / credentials.py      local uv routing and credential access
+│   │   ├── results.py / migrate_example.py   native batches and rehearsal
 │   │   ├── atomic.py                 complete-file text replacement
 │   │   ├── clean_run.py              preview/cleanup of disposable output
 │   │   ├── run_notebooks.py          notebook subprocesses and aggregate reports
 │   │   ├── submit_jobs.py            resumable submission of independent ready jobs
 │   │   ├── logging_setup.py          console and .log output
 │   │   ├── update_library.py         inspect/update one registered library pin
-│   │   └── config.py                 project-defined YAML loader
+│   │   └── config.py                 example YAML loader
 │   └── visualize/
 │       ├── style.py                  shared project style, A4 dimensions
 │       └── figures.py                PDF FigureSaver
@@ -50,17 +57,159 @@ copying it into an existing repository does not authorize moving data or changin
 ├── .github/dependabot.yml            VSC pin-update proposals
 ├── .vscode/settings.json             imports, notebooks, tests and library protection
 ├── .gitignore  .gitattributes  .gitmodules
-└── AGENTS.md  CLAUDE.md  README.md  LICENSE  pyproject.toml
+└── AGENTS.md  CLAUDE.md  README.md  LICENSE  pyproject.toml  uv.lock (after initialization)
 ```
 
 `__init__.py` files mark packages; `.gitkeep` retains empty directories. Create extra source
 packages as needed. `checkpoints/`, `runtimes/` and `cache/` are generated asset namespaces,
 not tracked scaffolding; their cluster locations are on PROJECT.
 
+## Local development
+
+### Initialize a new project
+
+Use the GitHub template for independent history. Clone into the numbered research project.
+The canonical template and literature folders are exceptions to this layout.
+
+```text
+7. Risk Study/
+  RiskStudy/                 Git checkout in synchronized storage
+    config/ data/ docs/ notebooks/ output/ scripts/ src/ tests/
+    pyproject.toml  uv.lock  AGENTS.md  CLAUDE.md
+  Risk Study Paper/          create when starting the paper
+  Presentations/ Archive/    only if needed
+~/Project Work/RiskStudy/    separate physical location outside both sync roots
+  .project-root  .venv/  cache/  temp/  tests/
+  agents/{codex,claude,other}/  scratch/  models/  logs/  build/
+```
+
+From that fresh checkout, use an installed Python 3.11 or 3.12 and uv. Review the dry run,
+repeat without `--dry-run`, check the diff, then initialize the registered VSC pin. If the gitlink
+is missing, follow [library registration](#shared-library-submodules). No sibling, Git changes,
+package installs or deletions are performed by the initializer.
+
+```powershell
+python -B _template/init_project.py "Risk Study" --repo-name RiskStudy --package-name risk_study --description "Synthetic risk study" --dry-run
+git submodule update --init -- vsc-library
+```
+
+The display name determines the heading and sanitized environment prefix. The repository
+identifier defaults to that name and selects the VSC asset namespace. Set it explicitly to
+the actual repository name when different. Keep it unique within the allocation. Distribution
+metadata defaults to lowercase alphanumerics, while Python imports remain `src.*`.
+`--paper-name` defaults to the display name plus ` Paper`. `--work-name` defaults to the physical
+checkout basename. Supply author, email and a public HTTPS `--repo-url` where needed. Review
+authorship and licence before release. Do not use the project name as a credential or include private identifiers. Keep the initializer until validation, then retire only
+the reviewed template-only files and adjust README links.
+
+### Lock and run
+
+The placeholder package cannot be locked. **Initialize first**. With the optional Windows
+helper, from a matching checkout and work folder, use the commands below. Inspect its paths
+before syncing. For a custom work name, explicit override, Linux or no helper, substitute
+`python -B -m src.utils.dev` for `project-uv` throughout. Both launch uv directly and use
+the same checkout marker. Only the helper uses the shared package download cache.
+
+```powershell
+project-uv paths
+project-uv lock --python 3.12
+project-uv sync --locked --extra dev
+project-uv run --locked --extra dev python -m pytest -q
+project-uv run --locked --extra dev python -m ruff check .
+project-uv run --locked --extra dev python -m scripts.experiment0
+project-uv run --locked --extra dev python -m scripts.experiment0 --verify
+project-uv run --locked --extra dev python -m src.utils.run_notebooks
+```
+
+Commit the initialized project's reviewed `uv.lock`. Subsequent clones skip lock creation.
+Keep the existing 3.11–3.12 window, NumPy <3 and pandas <3 until compatibility and scientific
+regressions have been tested. Python 3.12 is the reference here. Adapt that choice to the study.
+Record the Python patch, uv version, lock hash and relevant hardware. Update intentionally
+with `lock --upgrade-package NAME`, inspect the lock diff and repeat locked sync and validation.
+The dev extra includes testing, lint, kernel and clean notebook checks. Source imports resolve
+from the checkout. uv package installation is disabled to avoid editable build files in Drive.
+Normal packaging metadata remains available. Do packaging work from a disposable source copy.
+
+### Work ownership and editor setup
+
+- Default to `%USERPROFILE%\Project Work\<work name>` or `~/Project Work/<work name>`.
+  For a different checkout set **an absolute full path** in process-local `PROJECT_WORK_DIR`
+  and use the portable launcher. For example, in PowerShell use
+  `$env:PROJECT_WORK_DIR = Join-Path $HOME 'Project Work/RiskStudy-review'`, in Bash
+  `export PROJECT_WORK_DIR="$HOME/Project Work/RiskStudy-review"`. Never share a venv across
+  worktrees. Stop on marker mismatch or unmanaged contents. Inspect ownership before recovery.
+  Do not set global project overrides. Avoid bare uv, manual links and Git Bash path conversion.
+- Both routes set `UV_PROJECT_ENVIRONMENT`, copy mode, temp, bytecode, pytest, coverage and
+  Ruff locations. The portable launcher also routes mypy, Matplotlib, IPython, Jupyter runtime
+  and model caches. When using the helper, set application-specific cache paths explicitly
+  before importing those frameworks. Use a project-only model location, never a global model pool.
+  Verify real paths from the running process. Select the printed external environment's
+  `Scripts/python.exe` (Linux `bin/python`) in VS Code via **Python: Select Interpreter** and
+  select the same notebook kernel. Editor subprocesses need the same environment variables.
+- Register a named kernel only when needed with
+  `project-uv run --locked --extra dev python -m ipykernel install --user --name risk-study --display-name "Risk Study"`.
+  Check `sys.executable` after restarting. Keep kernel names distinct across worktrees. Remove only
+  a verified obsolete kernelspec. Registration alone does not persist launcher environment variables.
+  Launch the editor from a configured shell or use local user settings for caches and bytecode.
+- Use `paths.new_workspace()` for concurrent temporary outputs and
+  `paths.new_workspace("codex")` (or `"claude"`, `"other"`) for isolated agent work. Retain
+  valuable discoveries in project docs. Clean only owned, validated disposable artifacts.
+  Keep fixtures in tests, temporary repositories and synthetic files in pytest's external tmp_path.
+  Tools may create internal links inside disposable environments. Never link the repository to them.
+- No junction conversion by deletion. Inventory each link and actual target, all consumers and
+  current files. Protect and independently verify the target. Configure explicit paths, test all
+  replacement workflows, then with authorization remove only the link entry using the appropriate
+  platform primitive. Verify target identity and contents again. Never recursively delete a link.
+
+### Paper, data and models
+
+Use sibling-relative references to stable approved PDFs and tables. For a release, copy only
+selected assets into a **new versioned** submission folder and verify checksums. From the paper
+folder run e.g. `latexmk -pdf -outdir="ABSOLUTE_WORK_PATH/build/paper" main.tex` with that
+placeholder replaced. Check the project's latexmk configuration first. Preserve manuscript,
+bibliography sources, submission assets, reviewer responses, historical versions and final PDFs
+in protected storage. Never overwrite Better BibTeX outputs. Zotero Desktop's local API supports
+routine reading. Optional project-zotero checks Web API access only when authorized.
+
+| Asset | Protection and access |
+|---|---|
+| Raw or valuable annotations | Keep authorized originals in data/raw and curated inputs under data. Record source, licence, version, shape, checksum, ordering and preprocessing without records. Use `raw_input(name, sha256)` for verified raw files. Missing inputs fail. |
+| Processed data | Keep expensive, curated and irreproducible versions protected. Use external cache for reproducible transformations and downloads. Publish completion markers last. |
+| Modest pretrained weights | Project checkpoints locally when permitted and a verified persistent VSC project copy. |
+| Large replaceable weights | Persistent project-specific VSC copy and optionally local `models_dir()` for execution. No startup downloads. |
+| Trained or fine-tuned weights | Persistent PROJECT and independent verified recovery, including optimizer and resume state where needed. Local copies as necessary. |
+
+Before staging weights verify licence, permissions, bytes and inode headroom. Record model ID,
+revision, version, source, licence, expected bytes, SHA-256 and logical locations in a small
+manifest. Copy to separate staging, compare the digest, test offline loading in the target runtime
+and record acceptance. Keep sensitive paths private. If quota or terms block a VSC copy, stop
+and document the gap. Neither PROJECT nor a synchronized folder is an independent recovery plan.
+
+### Credentials and Git
+
+Call `src.utils.credentials.require_secret("HF_TOKEN")` only inside a trusted operation.
+Inject just the requested variable with an OS credential store, approved scheduler mechanism
+or short-lived process environment. The optional Windows helper supports
+`project-secret status HF_TOKEN` and
+`project-secret run HF_TOKEN -- "ABSOLUTE_PYTHON_EXE" "ABSOLUTE_TRUSTED_SCRIPT"`.
+Use a reviewed executable and script, never wrap a general shell or whole test suite.
+Other example names are `ZOTERO_API_KEY` and `TYPESAFE_API_KEY`. Never log values or dump
+environments. No secrets in arguments, files under sync, notebook outputs, receipts, Slurm
+scripts or shared configuration. Never transfer local credentials or private keys to VSC.
+
+Git tracks tests, code, reviewed notebooks, metadata, lock and approved human-readable summaries.
+Google Drive additionally protects permitted private assets. Verify sync independently and follow
+institutional restrictions even if that requires a different authorized physical location.
+Add only exact reviewed exceptions to .gitignore for other summaries or publication figures.
+Review all cells, captions, logs and summaries for private rows, identifiers, paths and secrets.
+Use `git check-ignore -v --no-index PATH`, `git ls-files -- PATH` and `git diff --cached`.
+Ignore rules cannot untrack files or undo exposure. Never force-add assets. Stop and report
+any exposure for appropriate recovery and rotation.
+
 ## `config/`
 
 YAML files may describe runs or sweeps and may be flat or nested within an experiment.
-Schema and loader are project-defined. Save the resolved configuration with each run.
+The example uses a strict schema. Define the real study schema explicitly. Save the resolved configuration with each run.
 
 ### Experiments
 
@@ -95,98 +244,6 @@ Use Markdown and uppercase filenames. `TEMPLATE.md` is generic; the other files 
 - **`VSC.md`**: fill in this project's paths, runtime specifications, quotas, cluster/partition,
   measured resources, validation gates, submissions, publication, resume, cleanup and backup steps.
   Shared infrastructure references remain in the read-only VSC Library.
-
-### VSC access: Windows and agents
-
-**The user renews access**, normally at the start of work, in Windows PowerShell:
-
-```powershell
-step ssh login --context VSC
-```
-
-Complete the browser sign-in and KU Leuven Authenticator approval. The tested lifetime is about
-16 hours; inspect the certificate's actual validity below. Agents must not schedule authentication reminders,
-open login flows, enable automatic renewal hooks or bypass MFA. If renewal is needed during a
-task, tell the user to run this command and wait for confirmation before retrying.
-
-**One-time setup**, performed by the user or with explicit installation permission, following
-[VSC Windows agent](https://docs.vscentrum.be/accounts/ssh_agent_windows.html) and
-[Smallstep](https://docs.vscentrum.be/accounts/mfa_login_smallstep.html) instructions:
-
-1. Use the native Windows OpenSSH **client**, not Git's bundled SSH or Pageant. If absent, install
-   the client using [Microsoft's instructions](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse).
-   The elevated PowerShell command is `Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0`.
-   In an elevated PowerShell, enable the agent service once:
-
-   ```powershell
-   Set-Service -Name ssh-agent -StartupType Automatic
-   Start-Service ssh-agent
-   Get-Service ssh-agent
-   ```
-
-2. Install Smallstep, then bootstrap under the Windows account that will run the agents:
-
-   ```powershell
-   winget install Smallstep.step-ca
-   step ca bootstrap --context VSC --team VSC --team-url=https://hpc.vub.be/_static/VSC-CA.json
-   ```
-
-3. Run the manual login command above. Native clients under the **same Windows account** can use
-   that agent's valid certificate when permitted to reach its service. Other machines, cloud agents,
-   WSL and separate SSH agents do not automatically inherit it. Never export private keys to bridge this.
-   Verify the server host key against a trusted VSC source before accepting it on first connection;
-   retain `known_hosts` verification. Do not install the optional Smallstep auto-login `ProxyCommand`.
-
-Check certificates locally; compare the relevant VSC certificate's **Valid** interval with the
-current time (including timezone). This does not renew access; keep identities/certificate output private:
-
-```powershell
-$openSsh = Join-Path $env:WINDIR 'System32\OpenSSH'
-Get-Date -Format o
-& "$openSsh\ssh-add.exe" -l
-& "$openSsh\ssh-add.exe" -L | Select-String '\S+-cert-v01@openssh.com' | ForEach-Object {
-    $_.Line | & "$openSsh\ssh-keygen.exe" -L -f -
-}
-```
-
-**Direct inspection:** after a bounded read-only check, agents read relevant VSC files/logs/results,
-quotas and Slurm state themselves instead of routinely requesting pasted terminal output. Keep reads
-scoped and output bounded. Computational debugging belongs in Slurm within existing authorization
-and resource limits; access grants no unrelated experiments, cancellations, downloads or deletions.
-
-**Observed gateway behavior:** during setup, `ssh host command` returned no output with exit 0.
-An LF-delimited script on stdin to native `ssh.exe -T`, **without a trailing remote command**, worked.
-Treat this as an observed route-specific issue, not universal SSH behavior. A PowerShell example
-using Python's standard library preserves LF bytes and bounds the whole check to 30 seconds:
-
-```powershell
-@'
-import os, subprocess, sys
-from pathlib import Path
-ssh = Path(os.environ["WINDIR"]) / "System32/OpenSSH/ssh.exe"
-target = "VSC_USER@login.hpc.kuleuven.be"  # Replace locally; never commit personal access details.
-args = [str(ssh), "-F", "none", "-T", "-o", "BatchMode=yes",
-        "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10",
-        "-o", "ConnectionAttempts=1", "-o", "ServerAliveInterval=5",
-        "-o", "ServerAliveCountMax=2", target]
-# A deliberate failure checks stdout, stderr and remote exit propagation without changing files.
-script = b"printf 'VSC_ACCESS_OK\\n'\nprintf 'VSC_ERROR_CHECK\\n' >&2\nexit 7\n"
-p = subprocess.run(args, input=script, capture_output=True, timeout=30)
-sys.stdout.buffer.write(p.stdout)
-sys.stderr.buffer.write(p.stderr)
-if p.returncode != 7 or b"VSC_ACCESS_OK" not in p.stdout or b"VSC_ERROR_CHECK" not in p.stderr:
-    raise SystemExit(f"Unverified SSH command channel (status {p.returncode}); diagnose before work.")
-'@ | python -
-```
-
-`-F none` avoids config hooks that could launch MFA; use an explicit hostname/user and a reviewed
-noninteractive route if a proxy is required. Host-key checks remain enabled. The probe intentionally
-expects **remote exit 7**; ordinary read-only scripts should use `set -eu`, explicit completion/status
-markers and checked exit status. Keep stdout/stderr separate; never equate empty output/exit 0 with success.
-Expired/missing certificates or `Permission denied` require authentication diagnosis (renew only when
-needed); DNS/timeouts/refused connections indicate network/service issues, not proof of expiry.
-Host-key failures require trusted verification. Missing markers or a remote command error require channel/
-command diagnosis. Do not retry uncertain mutations. Check live VSC status/firewall guidance when relevant.
 
 ### Development and VSC validation loop
 
@@ -225,152 +282,127 @@ work is part of finishing it, after the checks above. A documentation-only chang
 checks rather than an unrelated VSC campaign. Report local and actual VSC
 validation separately; if required cluster testing is blocked or unauthorized, state what remains.
 
-### Long waits and progress monitoring
 
-For a long GPU queue or running campaign, an agent may set up a **temporary check every 30 minutes**
-within the authorized task rather than hold the session open. Record its ID, owner, exact job IDs,
-cluster, evidence paths, last state and completion criteria in the task/run record. Reuse an existing
-monitor instead of duplicating it. Run it where the approved SSH access is available: cloud tasks do
-not inherit the local Windows certificate, and a local scheduler requires its host to stay available.
+For SSH, manual MFA, monitoring, storage choices, staging, resource measurement, site limits and submission recovery, use [docs/VSC.md](VSC.md).
 
-Each check uses bounded read-only SSH to inspect `squeue`/`sacct`, relevant log tails, progress and
-expected artifacts. Do not treat an absent queue entry as success: confirm terminal accounting status
-and required outputs. Report meaningful changes/failures or completed results; stay quiet when unchanged.
-On expired/missing authentication, tell the user to run `step ssh login --context VSC`, wait for them,
-and pause the monitor if necessary; never automate MFA or send repeated renewal requests.
+## Native results and recovery
 
-Once all tracked jobs have terminal outcomes and their evidence has been assessed, report the outcome,
-record unresolved failures/cleanup, then **delete the temporary monitoring task automatically**.
-Stop/remove it also when monitoring is cancelled or abandoned; record why. Monitoring cannot authorize
-new submissions, retries, cancellations or deletion of remote work. This job-progress scheduling is
-allowed; the separate ban on scheduled authentication reminders still applies.
+The original example simulated scores in the notebook and persisted **no** numerical files.
+Now `scripts/experiment0.py` reproduces the same seeded sequence through the data loader.
+`src/utils/results.py` is the single reader and publisher. The synthetic example uses
 
-### VSC storage policy
+```text
+output/experiment0/results/synthetic-v1/
+  batch-000000.npz    all variants, draws [0,1000)
+  batch-000001.npz    all variants, draws [1000,2000)
+```
 
-These are **our project choices**, informed by VSC guidance, not universal VSC storage defaults.
+- Plan by fixed draw ranges, independent of job count. The YAML list defines variant order.
+  Each compressed NPZ contains a little-endian float64 matrix (variants × draws) and canonical
+  JSON with schema, experiment, resolved config and version, batch ID, zero-based half-open
+  range, shape, dtype, generator, NumPy version, status and SHA-256 of C-order score bytes.
+  No pickled data. Invalid scores, unknown members, mismatched configs and incompatible
+  NumPy versions fail closed. Use the recorded runtime for historical results.
+- `python -m scripts.experiment0 --batch 0` runs one batch. Without arguments, existing
+  validated batches are reused and gaps filled. A per-batch exclusive claim protects cooperating
+  writers. The writer flushes a unique sibling, verifies the round trip, then renames.
+  A completed run has exactly the planned files. `--verify` prints a JSON inventory of
+  file hashes. Preserve that inventory independently with the source commit, library pins,
+  input and lock hashes, runtime/SIF, hardware, allocation, job IDs and timestamps.
+- Use one authoritative writer site per version. A sync client cannot coordinate locks
+  between machines. Quiesce before verifying or collecting. An interruption may leave
+  a claim or partial file. Check live workers, scheduler state and receipts. Inventory
+  and preserve remnants, compare their contents, isolate only reconciled stale files with
+  permission, then rerun missing work and verify the whole version. Never replace a
+  conflicting file. Use a new version for methodological changes.
+- For collection use [VSC publication](VSC.md#result-collection). `load(config)` returns
+  the variant arrays in original order. Use `read_batch` for one validated partition.
+  Keep the YAML small and public. Operational metadata belongs outside the numeric arrays.
+- This is an example for dense arrays, not a universal database. Each synthetic worker
+  cheaply regenerates the same small draw stream to preserve historical order. For expensive
+  work use stable task IDs and independent, scientifically valid RNG streams. Choose batches
+  that fit memory and limit lost work. Publish checkpoints to protected storage during a long
+  task. Group small tasks per worker, compact validated shards before collection and retain
+  a verified coverage index. For tabular queries consider immutable Parquet partitions.
+  Preserve efficient existing layouts. Avoid a constantly rewritten monolith or shared
+  SQLite/WAL on synchronized or parallel storage.
 
-| Location | Project policy |
+## Migrating an existing repository
+
+**For a project agent:** read its instructions, implementation, the template, this guide and
+the individualized brief. Compare capabilities and identify project-specific deviations.
+Do not run the initializer in an existing project. Keep the existing design when it already
+meets coverage, safety, reproducibility, file-count and usability needs. Never replace research
+logic with synthetic examples. Treat migration, publication and cleanup as separately scoped
+operations. Review the plan before moving anything.
+
+| Gate | Required evidence before continuing |
 |---|---|
-| **DATA** | Actual Git checkout including `.git`, code, configs, environment specifications and compact operational logs/manifests/reports. Clone, pull and submodule updates happen here. |
-| **PROJECT** | Persistent datasets, weights, checkpoints, retained results, large reusable caches and container images containing installed venv/Conda dependencies. Outside Git; configurable allocated roots; no fallback to DATA. |
-| **SCRATCH (GPFS and Lustre)** | Temporary isolated workspaces, intermediates, caches and offloading only. No obsolete workspaces; aim for empty project scratch between workloads when no job or recovery needs it. Never the sole copy of important files. |
+| A. Inventory | Map all local, VSC, backup and recovery locations and consumers, including ignored files, databases, historical branches, worktrees, links, job queues and resume paths. Record original trees, file counts, logical bytes and per-file hashes. Classify authoritative, derived, unique local, unique VSC, duplicate and conflicting versions by scientific identity. |
+| B. Protection | Quiesce mutable sources or take consistent snapshots. Establish independent, authorized recovery copies of irreplaceable material and prove a restore. Check permissions, quotas, sync state and headroom for parallel representations. Freeze published versions. |
+| C. Dry run | Show before/after trees, mapping of every identity, expected counts and bytes, proposed changes, exclusions, risks, proposed eventual retirements, owners, rollback paths and stop conditions. Record old dependency and runtime details. |
+| D. Convert | Write alongside originals or in separate protected staging, locally and on VSC. Keep source inventories immutable. Record each partition's inputs, schema, output hashes, progress and errors. Make retries idempotent and reject duplicate identities. |
+| E. Validate | Compare with an independent reader against the source inventory and scientific checklist below. Prove complete coverage in both directions. Preserve all conflicting or uncertain representations. |
+| F. Exercise native code | Change producers, readers, resume/completeness checks, collection, analysis, cleanup and reporting together. Regenerate representative cases, interrupt and resume, compare with conversion and test invalid inputs. |
+| G. Rebuild analysis | Run notebooks from clean kernels with new dependencies. Inspect all cells, tables, figures, captions, printed reports and published numbers. Reconcile every discrepancy. |
+| H. Verify both sites | Independently check local and VSC authority, runtime, provenance, coverage, recovery, collection checksums and permissions. Run authorized target-node validation through Slurm. Never use one site to silently overwrite the other. |
+| I. Accept | Record exact revisions, commands, accepted evidence, unresolved differences and explicit cutover decision. Test rollback by restoring old readers, paths, environment and known-good results in isolation. Keep rollback usable. |
+| J. Retire | Only after acceptance, recovery and authorization, verify every consumer and retire exact redundant files or environments. Record retained exceptions and reasons. |
+| K. Recheck | Repeat inventories, integrity, completeness, resume, notebook and report checks after cleanup. Verify targets of removed links and retained recovery copies. |
 
-- **Freeze the checkout used by active or queued jobs**, including submodule pins and environment
-  versions. Use a separate DATA checkout for a new revision, or wait for all consumers to finish.
-- Set `<PROJECT_UPPER>_PROJECT_ROOT` or `VSC_PROJECT_ROOT` to an allocated **shared root**;
-  the resolver appends the project name. Legacy `*_STAGING_ROOT` names remain aliases.
-  Set roots in the job or pass them explicitly; Leuven does not inherit arbitrary shell exports.
-  Missing, invalid or unwritable large-asset destinations fail instead of redirecting writes.
-- **Both Lustre PROJECT and GPFS PROJECT are persistent options.** Select one authoritative durable
-  root per project in private/ignored deployment settings (`.env.local` is not loaded automatically).
-  Do not infer authority from the cluster, site `VSC_PROJECT_*` variables or another project's choice.
-  Public examples use `/lustre1/project/ALLOCATION` or `/gpfs1/project/ALLOCATION`, never real allocations.
-- **Durable root and execution root are distinct.** Durable helpers always address the selected
-  PROJECT tree. Optional `<PROJECT_UPPER>_EXECUTION_ROOT` / `VSC_EXECUTION_ROOT` names a full
-  project/job working directory (no project-name suffix added); otherwise execution uses durable assets.
-  Set it explicitly in the job and verify staging before using `execution_dir(...)`. This helper neither
-  copies nor publishes files and does not redirect `results_dir`, inputs or container authority.
-  Do not maintain permanent duplicate project trees by default; backups/outflow are independent.
-- Use **GPFS for intensive Mindwell I/O, Lustre for wICE**. Suitable native PROJECT assets may
-  be used directly; no mandatory full copy to scratch. If persistent assets are cross-mounted,
-  stage only the required working set to native storage and verify it before compute.
-  Check node accessibility, particularly GPFS access from older wICE nodes.
-  wICE P100/V100 cannot access GPFS: stage required inputs and immutable runtime to native storage
-  before execution and use a transfer-capable node for durable publication. Never require an invisible
-  durable bind/runtime on the compute node. Document justified project-specific exceptions.
-- Isolate writable databases/caches per job, or use a tested filesystem-compatible locking and
-  publication protocol. Never copy a live SQLite database as an ordinary file. Compact formats
-  reduce file counts but do not make concurrent writes safe automatically.
-- **Always containerize project dependencies on PROJECT**: versioned immutable Apptainer/SIF images
-  keep installed venv/Conda files inside the image because PROJECT has a strict file-count limit.
-  No unpacked dependency trees or persistent container sandboxes there. Recreate from recorded
-  definitions/locks for the destination; do not relocate populated environments. Validate architecture,
-  host modules/drivers, dependencies and real CPU/GPU behavior before retiring originals; preserve
-  versions needed by active/queued/resumable jobs. Build caches are temporary on SCRATCH. Local laptop
-  venvs remain valid; this mandatory container rule is our cluster policy, not a universal VSC requirement.
-- Check **byte and file-count quotas** on every relevant tier before building/staging/running.
-  Personal DATA is backed up; verify the allocation's PROJECT protection separately and keep
-  independent backups of irreplaceable outputs. Git and scratch are not those backups.
-- Publish required results/checkpoints to persistent storage **periodically and at completion**;
-  verify content and write the completion pointer last. A normal-exit trap is insufficient.
-  Record scratch workspace ownership and publication evidence in DATA manifests. Remove only the
-  exact owned workspace after verified publication **and** confirmation that no active, queued
-  or resumable job needs it. Failed/incomplete work stays identified for recovery, not forgotten.
-  Inspect both GPFS and Lustre project scratch after workloads; retire obsolete owned workspaces.
-  Never interpret the empty-between-workloads aim as permission to delete active or recoverable work.
-  Never wipe a shared scratch root or rely on
-  site cleanup/periodic touching to manage it; node-local scratch can disappear at job end.
+Compare dataset IDs and versions, sample identifiers and row order, train/validation/test
+membership, models and versions, folds, seeds, hyperparameters and trials. Compare predictions,
+probabilities, labels, thresholds, metrics, training and inference times, status, missing values,
+failures and partial runs, shapes, dtypes, metadata, checkpoints, historical versions and
+reproducibility provenance. Never infer equivalence from filenames or sizes. Even identical
+hashes do not prove a consumer can lose its path. An empty Drive queue is insufficient proof
+of sync, and Git cannot recover ignored assets.
 
-**Migration is a separate authorized operation:** inventory active/queued/resumable consumers,
-paths, locks, links, quotas and permissions; agree a cutover window. Copy only consistent database
-snapshots (quiesce writers or use a tested backup protocol), preserve necessary link relationships,
-verify checksums and review destination group/ACL access. Update private roots, launcher bindings,
-runtime pointers and validation rules without rewriting historical provenance. Validate bounded
-execution, resume and periodic/final publication on the target nodes. Keep rollback copies and old
-runtime identities until acceptance, independent recovery copies and absence of old-path consumers
-are verified; only then retire scoped old copies. A second PROJECT allocation is not an automatic migration.
+No silent drops, deduplication, averaging, relabeling, reordering, rounding or overwrites.
+Compare deterministic bytes directly. When compression, timestamps or container metadata
+differ, document the cause and check exact decoded values, order, dtypes, missing masks and
+metadata separately. New nondeterministic runs need independently justified predeclared criteria.
+Never use a tolerance to hide conversion differences. If evidence fails, stop cutover, keep
+both copies, restore the previous pointers and report the discrepancy.
 
-### Speed-first execution: Open OnDemand and Slurm
+### Rehearse on synthetic evidence
 
-Optimize **elapsed time to verified results**, not token usage or minimum credits, within the
-authorized budget. Open OnDemand is an interface to scheduled resources; an editor allocation
-does not add queue priority. Submit campaigns as batch jobs, keep heavy work off login nodes,
-and stop unused interactive allocations.
+Run `python -m pytest -q -s tests/test_results.py` inside the locked dev environment.
+The fixture independently recreates the original 6,000 scores, 60 ordered NPY chunks and
+a JSON inventory. The example importer only understands that explicit schema. Run
+`python -m src.utils.migrate_example SOURCE SEPARATE_STAGE` for preflight, then add
+`--apply` only for an authorized synthetic fixture. It validates before writing, never removes
+sources, uses native batches and rechecks both representations. Never point it at real studies.
+Adapt a reviewed converter and independent comparator for the actual historical schemas.
 
-- **Submit independent ready jobs together, with no artificial concurrency limit by default.**
-  Use `--array=0-9`, not a percentage throttle. No application pool, `--wait`, dependency or
-  small batch chosen solely to serialize independent work. Optional `%N`/other throttles are
-  for explicit user requests or a proposed, evidence-backed storage/service/correctness limit.
-- Preserve genuine preparation/validation gates, training-before-evaluation and producer/consumer
-  dependencies. Use same-cluster `afterok` where suitable; verify cross-cluster hand-offs explicitly.
-- Especially split separable CPU tests/evaluations: ten balanced roughly two-hour jobs can replace
-  one twenty-hour job. Preserve scientific splits/seeds and exact shard coverage; validate merges.
-  Batch tiny items to amortize startup. Two hours is an example, not a walltime rule.
-- **Slurm/site limits** govern available resources, priority, account/QoS running resources,
-  submitted pending+running jobs and array size. Inspect live limits; do not hard-code a universal
-  cap. When submission capacity is full, automatically refill as slots become available.
-  Split plans into site-admissible arrays with stable work IDs; do not split by an arbitrary
-  desired number of running jobs. `%N` does not reduce the submitted-job count.
-- Request measured CPUs, RAM, GPUs and realistic walltime **per task**. Short suitable jobs can
-  backfill; oversized allocations can queue longer. Worker processes × numerical threads must
-  fit the allocation; more Slurm tasks/GPUs do not parallelize code that cannot use them.
-  Leuven currently warns against combining explicit memory with `--cpus-per-task` (`srun` can fail).
-  The launcher requests CPUs and partition-default memory: verify `DefMemPerCPU`/limits and actual
-  allocation. An explicit-memory variant must remove the CPU directive and validate its thread budget.
-- Give shards distinct outputs and temporary paths; use one validated merge writer. Measure
-  queue/setup/run/merge time and I/O. For a demonstrated bottleneck, explain evidence and propose
-  a targeted limit. Preserve successful work; never duplicate a pending or ambiguously submitted job.
+### Cleanup and retirement
 
-The template's `submit_jobs.py` has no running-job cap. Its **explicit site submission ceiling**
-is a queue-admission setting, verified for the supplied user/account/QoS/cluster scope, not a
-project speed preference. It polls every 60 seconds while full/unavailable, records accepted IDs,
-and resumes without resubmitting them. RPCs are serialized only to record acceptance safely;
-jobs are not awaited. The plan contains ready `sbatch` argument lists, with no shell evaluation.
-Preview is default; `--submit` requires authorization. Unthrottled arrays split to available
-submission slots, preserving their original task IDs; IDs must fit the site's MaxArraySize.
-Declare arrays in the plan, not hidden script/environment defaults. Select work from a stable
-task-ID manifest, never a chunk's `SLURM_ARRAY_TASK_COUNT`/`MIN`/`MAX`, which change when split.
-Explicitly throttled arrays wait for whole-array admission; oversized ones require a reviewed
-split so their requested running limit is not silently multiplied.
-Broader association/partition limits may still reject admission: definite capacity refusals retry;
-generic QoS/resource errors or uncertain acceptance stop for reconciliation, never blind retries.
-Keep the submitter alive while filling the queue; restart with the same plan/receipt after interruption.
+`python -m src.utils.clean_run` lists candidates. `--processed` additionally previews processed
+inputs. Stop all writers. Inspect ownership, value and recoverability of **every** listed file.
+Only if the whole listed set for one root is disposable and authorized, repeat with
+`--clean --approve HASH` using its preview digest and the same scope. A changed inventory
+needs a new review. Leave mixed roots alone. This is a deliberate tightening of the old
+`--clean` interface. It never cleans external environments or scratch. Protect custom
+evidence trees explicitly before adopting it. A digest is a change detector, not permission.
 
-`run_notebooks.py` uses available CPUs (and Slurm's per-task budget), with one numerical thread
-per notebook by default; `--threads` and optional lower `--workers` share that budget. This is
-**allocation safety**, not a cap on independent Slurm jobs. Its 1,800-second per-notebook timeout
-is adjustable with `--timeout`. There is no four-worker default.
+Before retiring any venv, Conda environment, interpreter, kernel, cache, QA checkout or
+worktree, capture interpreter and package versions, lock and build details. Rebuild separately,
+verify dependencies and reproducibility, run tests, validate relevant experiments and rerun
+every notebook. Switch VS Code, Jupyter, agents, scheduled tasks and automation. Check active,
+queued and recoverable consumers, including other projects and shared helpers. Protect any
+unique data and preserve rollback. Only then remove verified obsolete items with authorization.
+Rebuild virtual environments from the lock instead of relocating them. For recovery set a new
+external root, sync the known-good lock and recheck before retiring the broken environment.
 
-Storage reviewed 03-11-2026; access/scheduling reviewed 29-10-2026. VSC Library pin
-`0ed4ffa89d312b9bb6411681b6a14f81672439f3`: `guides/HPC_AND_ACCESS.md`, `STORAGE.md`,
-`SOFTWARE.md`, `SLURM.md`; snapshot `source/accounts/{mfa_login_smallstep,ssh_agent_windows}.rst` and
-`source/leuven/{slurm_specifics,tier2_hardware/parallel_filesystems}.rst`.
-Live sources: [storage](https://docs.vscentrum.be/leuven/tier2_hardware/parallel_filesystems.html),
-[Leuven Slurm](https://docs.vscentrum.be/leuven/slurm_specifics.html),
-[arrays](https://slurm.schedmd.com/job_array.html),
-[containers](https://docs.vscentrum.be/compute/software/installing_software/containers.html).
-Library auto-login, DATA-environment and throttled-array examples are **not our project policy**;
-adapt them in the project, never edit the reference submodule.
+### Troubleshooting
+
+| Symptom | Action |
+|---|---|
+| uv reports invalid package or interpreter | Check initialization, installed Python versions, lock and selected extras. Avoid installing into the template. |
+| Work marker conflict or linked folder | Stop, inspect physical targets and owners, then use a new dedicated absolute work path. |
+| Missing inputs, incomplete results, changed PDF | Check source permissions, configuration, receipts, hashes and current writers. Preserve changed or historical files separately before regeneration. |
+| Different notebook numbers | Check the kernel executable, version, data and lock against the manifest. Restart and run every cell in order. |
+| New repository caches | Inspect the actual launching process, editor and tool-specific settings. Correct routing before reviewing cleanup. |
 
 ## `notebooks/`
 
@@ -378,7 +410,7 @@ Thin reports of finished computation: import logic from `src/`; no `def` or `cla
 Use the same experiment/stage folders as configs. Pass a relative path without `.ipynb`
 to `FigureSaver`, e.g. `experiment0/0a/report`, so equal filenames cannot overwrite each other.
 Display figures inline; save PDFs through the saver. The final code cell prints the complete
-text report in notebook section order. Replace the synthetic example when real reports exist.
+text report in notebook section order. When real reports exist, replace the synthetic example and its matching recipe, fixtures and tests together.
 
 ## `output/`
 
@@ -390,7 +422,7 @@ Use the resolver on every tier. Experiment/stage folders precede these categorie
 - `results/`: retained scores, predictions and detailed numerical evidence on PROJECT; protected
   from routine cleanup. Archive/retire deliberately with backups, not as incidental "clean run" output.
 - `figures/<notebook>/`: one PDF per figure, `_figures.json` captions, retained `_stdout.txt`
-  final summary and `_failure.txt` when incomplete. Each saver clears only its own generated files.
+  final summary and `_failure.txt` when incomplete. The saver clears only manifest-owned PDFs with matching hashes. Review legacy manifests before replacement.
 
 Two project-wide files stay directly under `output/`: **`CAPTIONS.md`**, grouped alphabetically
 by relative notebook path and then drawing order; **`All_Results.md`**, one verbatim final-summary
@@ -419,16 +451,16 @@ Importable logic; add packages freely. Generic defaults are editable, not a mand
 ### `utils/`
 
 - `paths.py`: central resolver; DATA reports, PROJECT assets, SCRATCH workspaces. Off-cluster,
-  unset persistent roots resolve inside the repo; local scratch uses `output/workspaces/`.
+  unset persistent roots resolve inside the repo; local scratch uses the external work directory.
   `results_dir("scores.csv", experiment="experiment1")`, `logs_dir("experiment1")` and
   `manifests_dir("experiment1")` align outputs; stage IDs such as `experiment0/0a` also work.
   `config_path("experiment1/baseline")` locates YAML; `figures_dir` mirrors notebook parents.
   `raw_dir`, `processed_dir`, `checkpoints_dir`, `cache_dir`, `runtimes_dir` use PROJECT;
-  `workspace_dir(run_id)` names disposable work. `resolve_writable` probes and fails without fallback.
+  Local cache is external. `workspace_dir(run_id)` names disposable work. `resolve_writable` probes and fails without fallback.
   `execution_root`/`execution_dir` address explicitly selected working files independently of durable
   helpers; `describe()` logs both roots. No path-prefix rule assumes PROJECT means Lustre.
 - `atomic.py`: sibling-temp then replace for text/metadata; not locking or a multi-file transaction.
-- `clean_run.py`: list by default, delete only with `--clean`; optional `--processed` rebuilds
+- `clean_run.py`: list by default, require a reviewed digest with `--clean`. Optional `--processed` includes
   processed inputs. Across all experiments/tiers, preserve `results/`, `submissions/`, `workspaces/`,
   raw inputs, checkpoints, runtime images/environments, reusable `cache/`, libraries and markers.
   Reject linked paths/junctions and validate targets first. Stop writers and retain needed logs
@@ -441,7 +473,7 @@ Importable logic; add packages freely. Generic defaults are editable, not a mand
   see the VSC runbook for usage and failure recovery. No scientific workflow or gate is inferred.
 - `logging_setup.py`: console and `.log`; call `setup(experiment="experiment1", run_id="...")`.
 - `update_library.py`: inspect by default; explicit update/commit for one registered pin, never push.
-- `config.py`: intentionally empty; implement the project's YAML schema/loader.
+- `config.py`: validates the synthetic recipe. Extend deliberately for real studies.
 
 ### `visualize/`
 
@@ -454,7 +486,7 @@ number PDFs in drawing order, record captions atomically and leave figures open 
 
 ### `data/`
 
-`loaders.py` is intentionally empty. Use the resolver; publish cache completion markers last,
+`loaders.py` separates synthetic examples and verified real inputs. Use the resolver; publish cache completion markers last,
 so interrupted preparation cannot look complete.
 
 ## `tests/`
@@ -464,7 +496,7 @@ storage boundaries, cleanup, container-only launch/exit handling, concurrency bu
 reports, PDF/A4 behavior, atomic writes, initialization and library updates. `conftest.py` sets
 imports/headless plotting and isolates storage in temporary directories. No real jobs are submitted.
 There is no test CI/hook: agents run `python -m pytest -q` and `python -m ruff check .` before delivery,
-plus `python -m src.utils.run_notebooks` after notebook/visualization changes. Local passes do not
+plus experiment generation and `python -m src.utils.run_notebooks` after notebook/visualization changes. Local passes do not
 certify VSC/runtime compatibility. Do not lint, format or test shared library contents.
 
 ## Shared library submodules

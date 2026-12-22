@@ -1,0 +1,155 @@
+"""Exercise the local boundaries with no real assets or credentials."""
+
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from src.data.loaders import raw_input
+from src.utils import clean_run, config, dev, paths
+from src.utils.credentials import require_secret
+
+
+def test_secret(monkeypatch, capsys):
+    name = "SYNTHETIC_API_KEY"
+    monkeypatch.delenv(name, raising=False)
+    with pytest.raises(RuntimeError, match=name):
+        require_secret(name)
+    monkeypatch.setenv(name, "fictional")
+    assert require_secret(name) == "fictional"
+    assert capsys.readouterr() == ("", "")
+
+
+def test_input(isolated_output):
+    with pytest.raises(FileNotFoundError, match="data/raw"):
+        raw_input("test.csv", "bad")
+    path = paths.raw_dir("test.csv")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"synthetic")
+    with pytest.raises(ValueError):
+        raw_input("test.csv", "bad")
+    assert raw_input("test.csv", hashlib.sha256(b"synthetic").hexdigest()) == path
+
+
+def test_invalid_config(monkeypatch, tmp_path):
+    path = tmp_path / "config.yaml"
+    monkeypatch.setattr(config, "config_path", lambda name: path)
+    for cfg in ({}, dict(seed=1, batch_size=0, draws=10, variants=[], version="v1", baseline=0.2)):
+        path.write_text(json.dumps(cfg))
+        with pytest.raises(ValueError):
+            config.load_config()
+
+
+def test_default_and_foreign_paths(monkeypatch, tmp_path):
+    monkeypatch.delenv("PROJECT_WORK_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(paths, "WORK_NAME", "Study [1]")
+    monkeypatch.chdir(tmp_path)
+    assert paths.work_dir() == tmp_path / "Project Work/Study [1]"
+    for value in (
+        str(paths.REPO_ROOT),
+        str(paths.REPO_ROOT / "build"),
+        "relative",
+        "../other",
+        "/c/Users/name" if os.name == "nt" else r"C:\Users\name",
+    ):
+        monkeypatch.setenv("PROJECT_WORK_DIR", value)
+        with pytest.raises(ValueError):
+            paths.work_dir()
+    with pytest.raises(ValueError):
+        paths.results_dir("../outside")
+
+
+def test_claim_and_routing(tmp_path, monkeypatch):
+    root = tmp_path / "Development & tests [1]"
+    monkeypatch.setenv("PROJECT_WORK_DIR", str(root))
+    env = dev.environment()
+    assert env["UV_LINK_MODE"] == "copy"
+    assert Path(env["UV_PROJECT_ENVIRONMENT"]) == root / ".venv"
+    assert all(
+        Path(env[key]).is_relative_to(root)
+        for key in [
+            "TMP",
+            "RUFF_CACHE_DIR",
+            "MYPY_CACHE_DIR",
+            "COVERAGE_FILE",
+            "PYTHONPYCACHEPREFIX",
+            "HF_HOME",
+        ]
+    )
+    assert paths.models_dir() == root / "models"
+    assert paths.cache_dir() == root / "cache"
+    assert paths.new_workspace("codex") != paths.new_workspace("codex")
+    assert not any(
+        p.is_symlink() or getattr(p, "is_junction", lambda: False)() for p in root.rglob("*")
+    )
+    monkeypatch.setattr(paths, "REPO_ROOT", tmp_path / "second checkout")
+    with pytest.raises(ValueError, match="another (checkout|project)"):
+        paths.work_dir(claim=True)
+
+
+def test_git_exceptions_and_tracked_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, text=True)
+
+    assert git("init").returncode == 0
+    (tmp_path / ".gitignore").write_bytes((paths.REPO_ROOT / ".gitignore").read_bytes())
+    for name in (
+        "data/raw/test.csv",
+        "output/private.md",
+        "output/experiment0/results/x.npz",
+        "output/experiment0/logs/run.md",
+        "checkpoints/test.bin",
+        "models/download",
+        "sub/.env",
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        assert git("check-ignore", "-q", name).returncode == 0
+    for name in ("output/All_Results.md", "output/CAPTIONS.md", "uv.lock"):
+        (tmp_path / name).touch()
+        assert git("check-ignore", "-q", name).returncode == 1
+        assert git("add", name).returncode == 0
+        assert git("ls-files", "--error-unmatch", name).returncode == 0
+    with (tmp_path / ".gitignore").open("a") as stream:
+        stream.write("\nuv.lock\n")
+    assert git("check-ignore", "--no-index", "-q", "uv.lock").returncode == 0
+    assert git("ls-files", "--error-unmatch", "uv.lock").returncode == 0
+
+
+def test_cleanup_stale_review_and_evidence(isolated_output):
+    root = paths.outputs_dir()
+    root.mkdir(parents=True)
+    victim = root / "review"
+    victim.write_bytes(b"old")
+    token = clean_run.review(root)
+    victim.write_bytes(b"new")
+    with pytest.raises(ValueError):
+        clean_run.wipe(root, approved=token)
+    assert victim.exists()
+    paths.all_results_path().touch()
+    paths.captions_path().touch()
+    clean_run.wipe(root, approved=clean_run.review(root))
+    assert paths.all_results_path().exists() and paths.captions_path().exists()
+
+
+def test_foreign_work_is_not_cleanup_storage(isolated_output,monkeypatch):
+    parent = isolated_output / "other"
+    parent.mkdir()
+    (parent / ".project-root").write_text(str(isolated_output / "foreign"))
+    monkeypatch.setenv(paths.PROJECT_ENV_VARS[0],str(parent))
+    with pytest.raises(ValueError,match="another checkout"):
+        clean_run.review(paths.results_dir().parent)
+
+
+def test_duplicate_yaml_keys(tmp_path,monkeypatch):
+    path=tmp_path/"test.yaml"
+    path.write_text("draws: 9\ndraws: 3\n")
+    monkeypatch.setattr(config,"config_path",lambda name:path)
+    with pytest.raises(ValueError,match="Duplicate"):
+        config.load_config()

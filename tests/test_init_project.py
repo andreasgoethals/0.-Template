@@ -101,3 +101,21 @@ def test_unknown_token_is_a_cli_error_even_in_dry_run(initializer, tmp_path, mon
     doc.write_text(token("UNKNOWN_KEY"))
     monkeypatch.setattr(initializer, "TEMPLATE_DOC", doc)
     assert initializer.main(["Example", "--dry-run"]) == 1
+
+
+def test_names_and_credential_url(initializer, tmp_path, monkeypatch):
+    metadata = tmp_path / "pyproject.toml"
+    metadata.write_text('name = "' + token("PACKAGE_NAME") + '"')
+    doc = tmp_path / "TEMPLATE.md"
+    doc.write_text("|".join(token(key) for key in ["PROJECT_NAME","REPO_NAME","PAPER_NAME","WORK_NAME"]))
+    monkeypatch.setattr(initializer, "TEMPLATE_DOC", doc)
+    with pytest.raises(SystemExit,match="HTTPS"):
+        initializer.main(["My Study","--repo-url","https://fixture@example.invalid/repo"])
+    args = ["My Study","--repo-name","Repository","--package-name","my_study",
+            "--work-name","Study Test","--paper-name","Study Manuscript",
+            "--repo-url","https://example.invalid/repo"]
+    assert initializer.main(args) == 0
+    assert doc.read_text() == "My Study|Repository|Study Manuscript|Study Test"
+    assert tomllib.loads(metadata.read_text())["name"] == "my_study"
+    with pytest.raises(SystemExit,match="Already"):
+        initializer.main(args)

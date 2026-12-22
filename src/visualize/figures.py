@@ -25,22 +25,18 @@ from disk without re-executing anything.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 
 from src.utils.atomic import write_text
-from src.utils.paths import figures_dir
+from src.utils.paths import checked_child, figures_dir, reject_links
 
 #: Vector already, but heatmaps and scatter clouds inside a PDF rasterise, so it still needs a
 #: print DPI.
 DPI = 300
-
-#: The only things ever deleted from a notebook's folder. Anything else a person put there
-#: survives: a cleaner that removes what it does not recognise eventually removes something
-#: irreplaceable.
-_OWNED = ("*.pdf", "_figures.json", "_stdout.txt")
 
 MANIFEST = "_figures.json"
 
@@ -71,13 +67,24 @@ def clear(notebook: str) -> int:
     folder = figures_dir(notebook)
     if not folder.is_dir():
         return 0
-    removed = 0
-    for pattern in _OWNED:
-        for path in folder.glob(pattern):
-            if path.is_file():
-                path.unlink()
-                removed += 1
-    return removed
+    reject_links(folder)
+    manifest = checked_child(folder, MANIFEST)
+    if not manifest.exists():
+        return 0
+    entries = json.loads(manifest.read_text("utf-8"))
+    owned = []
+    for index, entry in enumerate(entries, 1):
+        stem = f"{index:02d}_{_slug(entry['name'])}"
+        if entry["stem"] != stem:
+            raise ValueError("Invalid figure manifest")
+        path = checked_child(folder, stem + ".pdf")
+        if path.exists():
+            if entry.get("sha256") != hashlib.sha256(path.read_bytes()).hexdigest():
+                raise ValueError("Changed or legacy PDF. Preserve and review before regenerating.")
+            owned.append(path)
+    for path in [*owned, manifest]:
+        path.unlink()
+    return len(owned)+1
 
 
 class FigureSaver:
@@ -126,9 +133,12 @@ class FigureSaver:
         stem = f"{index:02d}_{_slug(name)}"
         path = self.folder / f"{stem}.pdf"
         _guard(path, self.folder)
-        fig.savefig(path, format="pdf", dpi=DPI)
+        reject_links(path)
+        with path.open("xb") as stream:
+            fig.savefig(stream, format="pdf", dpi=DPI)
+        checksum = hashlib.sha256(path.read_bytes()).hexdigest()
         self.entries.append(
-            {"index": index, "stem": stem, "name": name, "caption": caption.strip()}
+            {"index": index, "sha256": checksum, "stem": stem, "name": name, "caption": caption.strip()}
         )
         # Rewritten after every figure, so a notebook that dies halfway still has a manifest
         # describing the figures it did produce.
@@ -140,7 +150,7 @@ class FigureSaver:
         drew, not only what it computed."""
         if not self.entries:
             return f"{self.notebook}: no figures saved."
-        lines = [f"{self.notebook}: {len(self.entries)} figures -> {self.folder}"]
+        lines = [f"{self.notebook}: {len(self.entries)} figures"]
         for e in self.entries:
             lines.append(f"  {e['index']:02d}  {e['name']}")
             if not e["caption"]:

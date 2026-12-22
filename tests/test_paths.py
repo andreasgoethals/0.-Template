@@ -244,3 +244,31 @@ def test_cluster_execution_requires_absolute_override(isolated_output, monkeypat
     monkeypatch.setenv(paths.EXECUTION_ENV_VARS[0], "relative")
     with pytest.raises(ValueError, match="absolute"):
         paths.execution_root()
+
+
+def test_site_aliases_resolve_before_project_paths(tmp_path,monkeypatch):
+    import os
+    import subprocess
+
+    target = tmp_path / "mount"
+    target.mkdir()
+    alias = tmp_path / "site"
+    if os.name == "nt":
+        subprocess.run(["cmd","/c","mklink","/J",str(alias),str(target)],check=True,capture_output=True)
+    else:
+        alias.symlink_to(target,target_is_directory=True)
+    try:
+        monkeypatch.setenv("VSC_DATA",str(alias/"data"))
+        monkeypatch.setenv("VSC_SCRATCH",str(alias/"scratch"))
+        assert paths.outputs_dir() == target/"data"/paths.PROJECT_NAME/"output"
+        assert paths.scratch_root() == target/"scratch"
+        monkeypatch.delenv("VSC_DATA")
+        monkeypatch.setenv("PROJECT_WORK_DIR",str(alias/"work"))
+        with pytest.raises(ValueError):
+            paths.work_dir(claim=True)
+        assert not (target/"work").exists()
+    finally:
+        if os.name=="nt":
+            alias.rmdir()
+        else:
+            alias.unlink()

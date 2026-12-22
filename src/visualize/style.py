@@ -111,6 +111,10 @@ _RC = {
 
 _PROJECT_RC: dict = {}
 
+# Stable identities even if a report sorts bars by score.
+VARIANT_COLORS = {"variant A": "#2369a1", "variant B": "#c45216", "variant C": "#108276"}
+REFERENCE_COLOR = "#40464d"
+
 
 def apply() -> None:
     """Install the style. Call once, at the top of every notebook and plotting script."""
