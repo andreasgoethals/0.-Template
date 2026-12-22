@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -21,6 +23,35 @@ def _headless_matplotlib() -> None:
     import matplotlib
 
     matplotlib.use("Agg", force=True)
+
+
+@pytest.fixture
+def git_scratch(tmp_path):
+    """Make only the disposable Git fixtures removable by pytest on Windows."""
+    yield tmp_path
+    if os.name != "nt":
+        return
+
+    # Git sets the Windows read-only attribute on objects. pytest silently skips
+    # those files during cleanup. Never change a link, junction or shared inode.
+    for folder, dirs, files in os.walk(tmp_path):
+        root = Path(folder)
+        dirs[:] = [
+            d
+            for d in dirs
+            if not (root / d).lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ]
+        if ".git" not in root.parts:
+            continue
+        for name in files:
+            path = root / name
+            info = path.lstat()
+            if (
+                info.st_nlink == 1
+                and not info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                and info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY
+            ):
+                path.chmod(stat.S_IWRITE)
 
 
 @pytest.fixture

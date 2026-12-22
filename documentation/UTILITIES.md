@@ -18,6 +18,11 @@ the project needs. No folder naming or experiment numbering is required.
 
 ## Numeric results
 
+Keep approved local inputs and durable results in the project's physical `data/` and
+`output/` directories. Choose a few restartable, lossless batches for dense arrays or
+versioned Parquet partitions for tables. Avoid a separate file per observation. Retain
+the identities, labels, ordering and precision needed to reproduce the reported numbers.
+
 [`src.utils.results`](../src/utils/results.py) stores a numeric NumPy array per batch.
 Choose the destination, the total number of batches (`count`) and a nonempty, JSON-compatible
 `metadata` dictionary identifying the run. Use the same metadata for all batches. Include

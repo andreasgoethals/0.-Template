@@ -44,6 +44,7 @@ exclude = ["tfm-library*", "vsc-library*", "dm-library*", "notebooks*", "data*",
 [tool.uv]
 # Import src from the checkout. Avoid setuptools writing editable metadata into Drive.
 package = false
+link-mode = "copy"
 
 [tool.ruff]
 line-length = 100
@@ -68,6 +69,7 @@ ignore = [
 
 [tool.pytest.ini_options]
 minversion = "8.0"
+tmp_path_retention_policy = "failed"
 testpaths = ["tests"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 # Upstream snapshots and generated assets are not this project's tests.

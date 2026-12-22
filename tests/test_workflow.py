@@ -84,13 +84,15 @@ def test_local_checks_use_lock_and_stop_on_failure(tmp_path, monkeypatch, initia
     if initializer:
         (tmp_path / "_template").mkdir()
     calls = []
-    env = {"PROJECT_WORK_DIR": "external"}
+    env = {"PROJECT_WORK_DIR": "external", "TEMP": str(tmp_path)}
     monkeypatch.setattr(dev, "environment", lambda: env)
 
     status = 0
 
     def invoke(args, **kwargs):
-        assert kwargs == {"env": env, "cwd": tmp_path}
+        assert kwargs["cwd"] == tmp_path
+        assert kwargs["env"]["PROJECT_WORK_DIR"] == "external"
+        assert Path(kwargs["env"]["PYTEST_DEBUG_TEMPROOT"]).parent == tmp_path
         assert args[:7] == ["uv", "run", "--locked", "--extra", "dev", "python", "-m"]
         calls.append(args[7:])
         return status
@@ -129,7 +131,8 @@ def test_claim_and_routing(tmp_path, monkeypatch):
             "MYPY_CACHE_DIR",
             "COVERAGE_FILE",
             "PYTHONPYCACHEPREFIX",
-            "HF_HOME",
+            "HF_HUB_CACHE",
+            "HF_XET_CACHE",
         ]
     )
     assert paths.models_dir() == root / "models"
@@ -143,7 +146,8 @@ def test_claim_and_routing(tmp_path, monkeypatch):
         paths.work_dir(claim=True)
 
 
-def test_git_exceptions_and_tracked_files(tmp_path, monkeypatch):
+def test_git_exceptions_and_tracked_files(git_scratch, monkeypatch):
+    tmp_path = git_scratch
     monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
 
     def git(*args):

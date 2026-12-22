@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import stat
 import tempfile
+import time
 from pathlib import Path
 
 PROJECT_NAME = "{{REPO_NAME}}"
@@ -179,16 +180,43 @@ def work_dir(*, claim: bool = False) -> Path:
         for p in root.parents
     ):
         raise ValueError("Do not nest work inside another project.")
-    if marker.exists():
-        if Path(marker.read_text("utf-8").strip()) != REPO_ROOT:
-            raise ValueError("Work directory belongs to another checkout. Set PROJECT_WORK_DIR.")
-    elif root.exists() and any(root.iterdir()):
+    # Check the marker after listing in case a simultaneous claim created the first entry.
+    if root.exists() and any(root.iterdir()) and not marker.exists():
         raise ValueError("Refusing to claim nonempty unmanaged work directory.")
-    elif claim:
+    if claim and not marker.exists():
         root.mkdir(parents=True, exist_ok=True)
-        with marker.open("x", encoding="utf-8") as handle:
-            handle.write(str(REPO_ROOT) + "\n")
+        try:
+            with marker.open("x", encoding="utf-8") as handle:
+                handle.write(str(REPO_ROOT) + "\n")
+        except FileExistsError:
+            pass  # Another invocation won the exclusive create. Verify its claim below.
+    if marker.exists():
+        reject_links(marker)
+        # A concurrent first use can briefly see the marker before its writer closes it.
+        for _ in range(10):
+            owner = marker.read_text("utf-8").strip()
+            if owner:
+                break
+            time.sleep(0.01)
+        if not owner or Path(owner) != REPO_ROOT:
+            raise ValueError("Work directory belongs to another checkout. Set PROJECT_WORK_DIR.")
     return root
+
+
+def uv_cache_dir(work: Path) -> Path:
+    """One external package cache can serve unrelated, independently locked environments."""
+    default = Path.home() / "Project Work" / "_Shared" / "Package Cache" / "uv"
+    cache = Path(os.environ.get("UV_CACHE_DIR") or default).expanduser()
+    if not cache.is_absolute() or ".." in cache.parts:
+        raise ValueError("UV_CACHE_DIR must be an absolute path without traversal.")
+    reject_links(cache)
+    if any(cache.is_relative_to(p) or p.is_relative_to(cache) for p in (work, REPO_ROOT)):
+        raise ValueError("UV_CACHE_DIR must be separate from the checkout and project work.")
+    if any(
+        (p / ".git").exists() or (p / ".project-root").exists() for p in (cache, *cache.parents)
+    ):
+        raise ValueError("Keep UV_CACHE_DIR outside repositories and project work folders.")
+    return cache
 
 
 def new_workspace(agent: str | None = None) -> Path:

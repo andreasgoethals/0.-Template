@@ -1,7 +1,10 @@
 # Getting started
 
-Use Python 3.11 or 3.12, Git and uv. Run commands from the repository root.
-For a project with an existing `uv.lock`, go straight to [Running the checks](#running-the-checks).
+Install Git, [uv](https://docs.astral.sh/uv/) and Python 3.12 or 3.11. The examples use
+3.12. Make that interpreter available locally before starting. Run the commands from the
+checkout root on Windows or Linux. No workstation-specific launcher is required.
+
+For a clone with a committed `uv.lock`, go straight to [Running the checks](#running-the-checks).
 
 ## Initialize a new project
 
@@ -23,8 +26,11 @@ git diff
 git ls-files --stage -- vsc-library
 ```
 
-Review the repository URL, author, licence and package name. Run `python -B _template/init_project.py --help`
-for optional names and paths. The initializer leaves Git, package installation and file removal to you.
+Review the repository URL, author, licence and package name. The paper folder is a sibling of
+the repository. Its name defaults to the display name followed by ` Paper`, for example
+`My Study Paper/` beside `MyStudy/`. Create it when needed. The initializer only fills in
+the project metadata and source placeholders. See `python -B _template/init_project.py --help`
+for naming options.
 
 The shared reference library is a pinned submodule. If the last command shows mode `160000`,
 run `git submodule update --init -- vsc-library`. A file-only copy can retain `.gitmodules`
@@ -40,37 +46,72 @@ git submodule update --init -- vsc-library
 Check `git submodule status -- vsc-library` and review any staged change with `git diff --cached`.
 After setup the study owns its code and dependencies. Review later changes individually.
 
-Inspect the external work path and create the initial dependency lock. Use a separate directory
-for each checkout. The default is `~/Project Work/<checkout name>`. To customize it, set
-`PROJECT_WORK_DIR` to an absolute directory outside the checkout and synchronized folders.
+## Environment and lock
+
+First inspect the proposed paths. This command creates no directories or environment.
 
 ```sh
 python -B -m src.utils.dev paths
+```
+
+| Location | Purpose |
+|---|---|
+| `~/Project Work/<work name>/` | One checkout's external workspace. Defaults to the checkout name at initialization. |
+| `.venv/` inside that workspace | Created on demand by `sync`, `run` or `check`. Packages are copied from the cache. |
+| `cache/`, `temp/` and `tests/` inside the workspace | Tool caches, temporary files and coverage data. |
+| `models/` inside the workspace | Replaceable model downloads. Hugging Face authentication stays under the user's control. |
+| `~/Project Work/_Shared/Package Cache/uv` | Shared download and build cache. Each project keeps its own environment and lock. |
+
+To choose different paths, set `PROJECT_WORK_DIR` for the checkout or `UV_CACHE_DIR` for the
+shared cache in the launching shell. Use separate absolute physical paths outside repositories
+and synchronized folders. The launcher checks the workspace owner in `.project-root`. Use a
+different workspace for a second checkout, including a Git worktree.
+
+Create the initial dependency lock once for a new study. Inspect `uv.lock` and keep it in Git.
+
+```sh
 python -B -m src.utils.dev lock --python 3.12
 ```
 
-Keep the reviewed `uv.lock` with the project. After checking the new copy, remove `_template/`
-when setup is complete. Adapt the README and public documentation to explain the study question,
-where authorized inputs come from, how to reproduce the analysis and which outputs to expect.
-
 ## Running the checks
-
-From the repository root, run the following command after creating or restoring `uv.lock`.
 
 ```sh
 python -B -m src.utils.dev check
 ```
 
-The launcher uses the locked development dependencies. It runs pytest, Ruff lint and
-Ruff's formatting check in order. You see the output in your terminal. It stops at the
-first failure and returns that exit code. It leaves source formatting and the lock unchanged.
-To investigate a particular failure, run a single check, for example
-`python -B -m src.utils.dev run --locked --extra dev python -m pytest -x`.
+This uses the locked development dependencies. It runs pytest, Ruff lint and a formatting
+check in order, prints the results and returns the first failing exit code. It leaves source
+formatting and the lock unchanged. The template tests use temporary fixtures and need no
+datasets, model weights, cluster credentials or study notebooks. Git Bash on Windows or
+Bash on Linux enables the Slurm script tests.
 
-The launcher keeps the environment and tool caches outside the checkout. Select its Python
-interpreter and the same Jupyter kernel in your editor. The project imports `src.*` from the
-checkout. Run entry points with `python -m` from the root. Tests use temporary fixtures and
-require no datasets, model weights, cluster credentials or existing notebooks.
+Use the following commands to install the development environment explicitly, inspect
+dependencies or stop pytest at the first failure.
+
+```sh
+python -B -m src.utils.dev sync --extra dev
+python -B -m src.utils.dev tree
+python -B -m src.utils.dev run --extra dev python -m pytest -x
+```
+
+The launcher enforces `--locked` for `sync`, `tree`, `run` and `check`. Missing or stale locks
+stop these operations. For an intentional dependency change, edit `pyproject.toml` and run
+`python -B -m src.utils.dev lock`. To update a specific package within its constraints, use
+`python -B -m src.utils.dev lock --upgrade-package NAME`. Review the diff, rerun the checks
+and verify affected research outputs before accepting a new lock.
+
+Each run has a separate pytest temporary root. Leave `--basetemp` unset so pytest cannot
+clear another session's files. Successful fixtures are discarded. On failure,
+inspect the retained path printed in the terminal. Keep evidence until the failure is understood.
+Shared package and tool caches persist. Use `--` before the executable to pass application flags
+that overlap with launcher options.
+
+Use the external Python interpreter and the same Jupyter kernel in your editor. Processes
+started independently need their own cache and temporary-directory settings. Run entry points
+as modules from the checkout root so `src.*` imports resolve.
+
+After validating a new study, remove `_template/` and describe the research question,
+approved inputs, reproduction commands and expected outputs in the README and public guides.
 
 ## Project layout
 
@@ -94,11 +135,12 @@ for the optional configuration, storage and plotting helpers.
 After adding Python notebooks, run the following command to execute them and rebuild the reports.
 
 ```sh
-python -B -m src.utils.dev run --locked --extra dev python -m src.utils.run_notebooks
+python -B -m src.utils.dev run --extra dev python -m src.utils.run_notebooks
 ```
 
 The runner uses a separate Python process per notebook. Each notebook can use `FigureSaver`
 to write PDFs with captions. The last code cell prints the summary. With no notebooks the
-command exits without creating reports. Review `output/All_Results.md` and `output/CAPTIONS.md`
-before committing either file. Keep restricted inputs, secret values and private notes out of
-public files and notebook outputs.
+command exits without creating reports. Review and commit the two generated summaries,
+`output/All_Results.md` and `output/CAPTIONS.md`, when suitable for publication. Raw results,
+figures and intermediate files stay out of Git by default. Keep restricted inputs, secrets
+and private notes out of public files and notebook outputs.

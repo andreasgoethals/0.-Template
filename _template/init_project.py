@@ -299,7 +299,8 @@ From the repository root, run these commands with Python 3.12 and uv available.
     python -B -m src.utils.dev check
 
 Describe the study and its reproduction steps in README.md and documentation/.
-After verification, remove _template/ from the initialized copy and review uv.lock.
+Review and commit uv.lock with the project. Routine commands require that lock.
+After verification, remove _template/ from the initialized copy.
 No installation, Git changes or file removal were performed by this command.
 """
 

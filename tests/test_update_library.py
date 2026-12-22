@@ -15,12 +15,12 @@ def git(root, *args):
 
 
 @pytest.fixture
-def library_pair(tmp_path, monkeypatch):
+def library_pair(git_scratch, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
-    upstream = tmp_path / "upstream"
-    parent = tmp_path / "consumer"
+    upstream = git_scratch / "upstream"
+    parent = git_scratch / "consumer"
     for root in (upstream, parent):
         root.mkdir()
         git(root, "init", "-b", "main")
@@ -29,7 +29,8 @@ def library_pair(tmp_path, monkeypatch):
     (upstream / "reference.md").write_text("first revision")
     git(upstream, "add", "reference.md")
     git(upstream, "commit", "-m", "Initial reference")
-    git(parent, "submodule", "add", str(upstream), "vsc-library")
+    # file:// uses Git's transfer protocol instead of hardlinking the fixture objects.
+    git(parent, "submodule", "add", upstream.as_uri(), "vsc-library")
     git(parent, "commit", "-am", "Register reference")
     (upstream / "reference.md").write_text("second revision")
     git(upstream, "commit", "-am", "Update reference")
