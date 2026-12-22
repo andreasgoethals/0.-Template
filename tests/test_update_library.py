@@ -16,9 +16,13 @@ def git(root, *args):
 
 @pytest.fixture
 def library_pair(git_scratch, monkeypatch):
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "2")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
+    # The pack path can exceed MAX_PATH in a nested Windows test workspace.
+    # Limit the override to Git subprocesses in this disposable fixture.
+    monkeypatch.setenv("GIT_CONFIG_KEY_1", "core.longpaths")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_1", "true")
     upstream = git_scratch / "upstream"
     parent = git_scratch / "consumer"
     for root in (upstream, parent):
