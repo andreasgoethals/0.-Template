@@ -80,11 +80,13 @@ def clear(notebook: str) -> int:
         path = checked_child(folder, stem + ".pdf")
         if path.exists():
             if entry.get("sha256") != hashlib.sha256(path.read_bytes()).hexdigest():
-                raise ValueError("Changed or legacy PDF. Preserve and review before regenerating.")
+                raise ValueError(
+                    "Changed or unverified PDF. Preserve and review before regenerating."
+                )
             owned.append(path)
     for path in [*owned, manifest]:
         path.unlink()
-    return len(owned)+1
+    return len(owned) + 1
 
 
 class FigureSaver:
@@ -138,7 +140,13 @@ class FigureSaver:
             fig.savefig(stream, format="pdf", dpi=DPI)
         checksum = hashlib.sha256(path.read_bytes()).hexdigest()
         self.entries.append(
-            {"index": index, "sha256": checksum, "stem": stem, "name": name, "caption": caption.strip()}
+            {
+                "index": index,
+                "sha256": checksum,
+                "stem": stem,
+                "name": name,
+                "caption": caption.strip(),
+            }
         )
         # Rewritten after every figure, so a notebook that dies halfway still has a manifest
         # describing the figures it did produce.

@@ -42,11 +42,11 @@ def test_a_wipe_keeps_the_directory_skeleton(isolated_output) -> None:
     (per_notebook / "01_x.pdf").write_bytes(b"%PDF")
     (logs_dir() / "run.log").write_text("x", encoding="utf-8")
 
-    removed = clean_run.wipe(clean_run.roots()[0],approved=clean_run.review(clean_run.roots()[0]))
-    assert removed == 2                                  # the pdf and the log, not the markers
+    removed = clean_run.wipe(clean_run.roots()[0], approved=clean_run.review(clean_run.roots()[0]))
+    assert removed == 2  # the pdf and the log, not the markers
     assert (logs_dir() / ".gitkeep").is_file()
     assert (figures_dir() / ".gitkeep").is_file()
-    assert not per_notebook.exists()                     # per-run, no marker, so it goes
+    assert not per_notebook.exists()  # per-run, no marker, so it goes
 
 
 def test_gitkeep_is_never_counted(isolated_output) -> None:
@@ -84,7 +84,7 @@ def test_disposable_output_is_cleared_and_results_are_retained(isolated_output) 
     checkpoint.parent.mkdir(parents=True)
     checkpoint.write_text("expensive")
     for root in roots:
-        clean_run.wipe(root,approved=clean_run.review(root))
+        clean_run.wipe(root, approved=clean_run.review(root))
     assert all(not path.exists() for path in victims)
     assert all(path.exists() for path in retained)
     assert checkpoint.read_text() == "expensive"
@@ -103,7 +103,7 @@ def test_project_storage_output_beyond_results_is_cleared(isolated_output):
     root = clean_run.roots()[1]
     (root / "logs").mkdir(parents=True)
     (root / "logs" / "old.log").write_text("old")
-    assert clean_run.wipe(root,approved=clean_run.review(root)) == 1
+    assert clean_run.wipe(root, approved=clean_run.review(root)) == 1
 
 
 def test_unregistered_root_is_refused(tmp_path):
@@ -121,13 +121,14 @@ def test_linked_directory_is_refused_before_any_deletion(isolated_output):
     (outside / "precious.txt").write_text("preserve")
     link = root / "linked"
     if sys.platform == "win32":
-        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)],
-                       check=True, capture_output=True)
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(outside)], check=True, capture_output=True
+        )
     else:
         link.symlink_to(outside, target_is_directory=True)
     try:
         with pytest.raises(ValueError, match="linked path"):
-            clean_run.wipe(root,approved=clean_run.review(root))
+            clean_run.wipe(root, approved=clean_run.review(root))
         assert victim.exists()
         assert (outside / "precious.txt").exists()
     finally:

@@ -1,74 +1,77 @@
 # {{PROJECT_NAME}} on VSC
 
-This runbook turns [TEMPLATE.md](TEMPLATE.md#development-and-vsc-validation-loop) into project
-commands. Fill the settings below; keep personal logins/allocations in private local configuration.
-Shared infrastructure guidance is in the read-only [VSC Library](../vsc-library/README.md).
-Check its [review flags](../vsc-library/UPSTREAM_CHANGES.md) and
-[live service status](https://status.vscentrum.be/tier2_leuven.html) when diagnosing problems.
+Choose the site before planning the run. The supplied [Slurm launcher](../scripts/slurm/job.slurm)
+and [submitter](../src/utils/submit_jobs.py) target **Leuven Tier-2**. **Tier-1 Sofia** has
+a separate award, scheduler, filesystem and job environment.
 
-## 1. Record project settings
+| Task | Start here | Pinned VSC Library |
+|---|---|---|
+| Sign in or diagnose a connection | [Access](#access) | [SSH](../vsc-library/guides/HPC_AND_ACCESS.md) · [OnDemand](../vsc-library/guides/ONDEMAND.md) |
+| Deploy code and data | [Leuven deployment](#deploy-on-leuven) | [Storage](../vsc-library/guides/STORAGE.md) · [Software](../vsc-library/guides/SOFTWARE.md) |
+| Select hardware and budget | [Resource selection](#choose-resources) | [Clusters](../vsc-library/guides/CLUSTERS.md) · [Credits and support](../vsc-library/guides/OPERATIONS.md) |
+| Size the queue and launch | [Limits](#queue-limits) · [Submission](#submit-ready-work) | [Slurm](../vsc-library/guides/SLURM.md) · [Examples](<../vsc-library/slurm templates/README.md>) |
+| Apply for Tier-1 or run H200 jobs | [Tier-1 Sofia](#tier-1-sofia) | [Sofia and Globus](../vsc-library/guides/SOFIA.md) |
+| Verify or recover a run | [Monitoring](#monitor-and-recover) · [Collection](#result-collection) | [Integration](../vsc-library/guides/INTEGRATION.md) |
 
-| Setting | Project value |
+Use the [pinned library](../vsc-library/README.md) for worked examples. Confirm changing
+limits against the live scheduler, the award and current site documentation. Record any
+discrepancy. Keep the library read-only.
+
+## Project settings
+
+Before a run, complete the following record in the project. Use logical names in public files.
+Keep personal identifiers, absolute private paths, account names and access details in approved
+private settings. The scripts do not automatically source local settings files.
+
+| Record | Capture |
 |---|---|
-| Single branch | `main`, or the project's established branch; use the same locally/GitHub/VSC |
-| SSH route and verified host key | TODO; actual username stays in private local configuration |
-| DATA checkout and frozen revision/pins | TODO; include consumers that prevent updating it |
-| Authoritative durable PROJECT root | TODO; choose allocated Lustre or GPFS, not inferred from cluster |
-| Execution working root per cluster/job | TODO; native GPFS for Mindwell, Lustre for wICE; direct or staged |
-| Container definition/lock, SIF hash, architecture/modules/driver | TODO; tested PROJECT image |
-| Cluster, partition, account, QoS | TODO; verify live settings and approved resources |
-| Per-task CPUs, memory, GPUs, walltime | TODO; measure requirements and startup/publication margin |
-| Validation commands and pass criteria | TODO; experiment0, optionally 0a/0b/... |
-| Shards, genuine dependencies and merge checks | TODO; exact coverage and separate writers |
-| Submission ceiling/scope and MaxArraySize | TODO; user/account/QoS and broader applicable limits |
-| Publication, resume, backup and cleanup checks | TODO; evidence paths and owned workspaces |
-| Byte/file quotas and backup/restore destinations | TODO; verify independently for each storage tier |
+| Source | Branch, reviewed commit, submodule pins, config and input hashes, protected checkouts |
+| Site | Cluster, partition, approved account, job and partition QoS, budget, expiry |
+| Storage | Authoritative root, execution directory, verified access, used and allowed bytes and files per location, backup and restore checks |
+| Runtime | Definition, lock, image digest, modules, driver, Python and numerical library versions |
+| Work | Stable task IDs, dependencies, expected coverage, output ownership, checkpoints and restart criteria |
+| Resources | Measured CPU, RAM, GPU, VRAM and elapsed time per task, array limits and submission scope |
+| Acceptance | Commands, tolerances, required outputs, submission receipts, evidence paths and cleanup owner |
 
-## 2. Establish SSH access
+## Access
 
-### VSC access: Windows and agents
+Check [Leuven service status](https://status.vscentrum.be/tier2_leuven.html) or
+[Tier-1 status](https://status.vscentrum.be/tier1_compute.html). For Leuven, a managed
+KU Leuven laptop needs the MFA certificate. On an unmanaged machine, also open the
+[VSC firewall](https://firewall.vscentrum.be/) for new connections, including over VPN.
+Check the [current location rules](https://docs.vscentrum.be/accounts/location_access_restrictions.html).
 
-**The user renews access**, normally at the start of work, in Windows PowerShell:
+### Windows setup and login
+
+Use the native Windows OpenSSH client under the account that runs the tools. If needed, follow
+[Windows installation](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)
+and [VSC agent setup](https://docs.vscentrum.be/accounts/ssh_agent_windows.html). With installation
+permission, enable the agent once in elevated PowerShell.
 
 ```powershell
-step ssh login --context VSC
+Set-Service -Name ssh-agent -StartupType Automatic
+Start-Service ssh-agent
+Get-Service ssh-agent
 ```
 
-Complete the browser sign-in and KU Leuven Authenticator approval. The tested lifetime is about
-16 hours; inspect the certificate's actual validity below. Agents must not schedule authentication reminders,
-open login flows, enable automatic renewal hooks or bypass MFA. If renewal is needed during a
-task, tell the user to run this command and wait for confirmation before retrying.
+Install the [Smallstep client](https://docs.vscentrum.be/accounts/mfa_login_smallstep.html)
+and bootstrap the VSC context under the user's Windows account.
 
-**One-time setup**, performed by the user or with explicit installation permission, following
-[VSC Windows agent](https://docs.vscentrum.be/accounts/ssh_agent_windows.html) and
-[Smallstep](https://docs.vscentrum.be/accounts/mfa_login_smallstep.html) instructions:
+```powershell
+winget install Smallstep.step
+step ca bootstrap --context VSC --team VSC --team-url=https://hpc.vub.be/_static/VSC-CA.json
+```
 
-1. Use the native Windows OpenSSH **client**, not Git's bundled SSH or Pageant. If absent, install
-   the client using [Microsoft's instructions](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse).
-   The elevated PowerShell command is `Add-WindowsCapability -Online -Name OpenSSH.Client~~~~0.0.1.0`.
-   In an elevated PowerShell, enable the agent service once:
+**The user runs `step ssh login --context VSC`** and completes the browser and authenticator
+steps. Agents must never open or automate login, install automatic renewal hooks, bypass MFA or
+schedule authentication reminders. If renewal is necessary, ask for that command and wait.
 
-   ```powershell
-   Set-Service -Name ssh-agent -StartupType Automatic
-   Start-Service ssh-agent
-   Get-Service ssh-agent
-   ```
+Use `ssh VSC_USER@login.hpc.kuleuven.be` for Leuven. Check the first server fingerprint
+against a trusted VSC source before accepting it. Retain host-key verification. The local
+Windows agent can serve permitted clients under the same account. WSL, cloud workers and other
+machines may use different agents. Never export private keys to bridge them.
 
-2. Install Smallstep, then bootstrap under the Windows account that will run the agents:
-
-   ```powershell
-   winget install Smallstep.step-ca
-   step ca bootstrap --context VSC --team VSC --team-url=https://hpc.vub.be/_static/VSC-CA.json
-   ```
-
-3. Run the manual login command above. Native clients under the **same Windows account** can use
-   that agent's valid certificate when permitted to reach its service. Other machines, cloud agents,
-   WSL and separate SSH agents do not automatically inherit it. Never export private keys to bridge this.
-   Verify the server host key against a trusted VSC source before accepting it on first connection;
-   retain `known_hosts` verification. Do not install the optional Smallstep auto-login `ProxyCommand`.
-
-Check certificates locally; compare the relevant VSC certificate's **Valid** interval with the
-current time (including timezone). This does not renew access; keep identities/certificate output private:
+Check the relevant certificate's actual validity interval and time zone. Keep the output private.
 
 ```powershell
 $openSsh = Join-Path $env:WINDIR 'System32\OpenSSH'
@@ -79,324 +82,436 @@ Get-Date -Format o
 }
 ```
 
-**Direct inspection:** after a bounded read-only check, agents read relevant VSC files/logs/results,
-quotas and Slurm state themselves instead of routinely requesting pasted terminal output. Keep reads
-scoped and output bounded. Computational debugging belongs in Slurm within existing authorization
-and resource limits; access grants no unrelated experiments, cancellations, downloads or deletions.
+### Verify the command channel
 
-**Observed gateway behavior:** during setup, `ssh host command` returned no output with exit 0.
-An LF-delimited script on stdin to native `ssh.exe -T`, **without a trailing remote command**, worked.
-Treat this as an observed route-specific issue, not universal SSH behavior. A PowerShell example
-using Python's standard library preserves LF bytes and bounds the whole check to 30 seconds:
+On some Leuven gateway routes, `ssh host command` returns success with no output or loses
+stderr. The following bounded PowerShell probe sends LF input to native OpenSSH with no trailing
+remote command. Replace the login locally after verifying the host key. It deliberately expects
+**both markers and remote exit 7**. The first line of the remote script combines remote errors
+with output. SSH's own diagnostics remain separate.
 
 ```powershell
 @'
 import os, subprocess, sys
 from pathlib import Path
 ssh = Path(os.environ["WINDIR"]) / "System32/OpenSSH/ssh.exe"
-target = "VSC_USER@login.hpc.kuleuven.be"  # Replace locally; never commit personal access details.
+target = "VSC_USER@login.hpc.kuleuven.be"  # Replace locally.
 args = [str(ssh), "-F", "none", "-T", "-o", "BatchMode=yes",
         "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10",
         "-o", "ConnectionAttempts=1", "-o", "ServerAliveInterval=5",
         "-o", "ServerAliveCountMax=2", target]
-# A deliberate failure checks stdout, stderr and remote exit propagation without changing files.
-script = b"printf 'VSC_ACCESS_OK\\n'\nprintf 'VSC_ERROR_CHECK\\n' >&2\nexit 7\n"
+# Merge remote streams explicitly on gateways that drop the separate error channel.
+script = b"exec 2>&1\nprintf 'VSC_ACCESS_OK\\n'\nprintf 'VSC_ERROR_CHECK\\n' >&2\nexit 7\n"
 p = subprocess.run(args, input=script, capture_output=True, timeout=30)
 sys.stdout.buffer.write(p.stdout)
 sys.stderr.buffer.write(p.stderr)
-if p.returncode != 7 or b"VSC_ACCESS_OK" not in p.stdout or b"VSC_ERROR_CHECK" not in p.stderr:
-    raise SystemExit(f"Unverified SSH command channel (status {p.returncode}); diagnose before work.")
+if p.returncode != 7 or b"VSC_ACCESS_OK" not in p.stdout or b"VSC_ERROR_CHECK" not in p.stdout:
+    raise SystemExit(f"Unverified SSH command channel (status {p.returncode}). Diagnose before work.")
 '@ | python -
 ```
 
-`-F none` avoids config hooks that could launch MFA; use an explicit hostname/user and a reviewed
-noninteractive route if a proxy is required. Host-key checks remain enabled. The probe intentionally
-expects **remote exit 7**; ordinary read-only scripts should use `set -eu`, explicit completion/status
-markers and checked exit status. Keep stdout/stderr separate; never equate empty output/exit 0 with success.
-Expired/missing certificates or `Permission denied` require authentication diagnosis (renew only when
-needed); DNS/timeouts/refused connections indicate network/service issues, not proof of expiry.
-Host-key failures require trusted verification. Missing markers or a remote command error require channel/
-command diagnosis. Do not retry uncertain mutations. Check live VSC status/firewall guidance when relevant.
+`-F none` avoids login hooks. Use a reviewed noninteractive route if a proxy is necessary.
+Never disable host-key checks. For normal remote scripts, check the return code and an explicit
+completion marker. Use `set -eu`, a bounded timeout and verified stream handling. Empty output
+alone proves nothing. Keep Slurm application errors in the job logs.
 
-If the gateway drops stderr even with stdin transport, first verify an explicit
-`exec 2>&1` at the start of the remote script with both markers and exit 7. Check
-both markers in the combined stream and the exact exit code. Keep scheduler stderr
-in job logs. If either marker is missing, stop and diagnose the route.
+| Symptom | Check first |
+|---|---|
+| Expired certificate or permission denied | Account, agent, certificate interval and project membership |
+| DNS error, timeout, refusal or portal outage | Network, firewall and site status |
+| Host-key warning | Stop and verify the fingerprint independently with VSC |
+| Missing marker or unexpected status | Transport, quoting and remote command failure. Reconcile any uncertain write before retrying |
 
-## 3. Edit and test locally, then push
+After the probe, inspect relevant files, log tails, quotas, scheduler records and results directly
+within the authorized task. Keep reads bounded. Use login nodes for light setup and scheduling.
+Run computational debugging in an allocation and large transfers via approved transfer services.
 
-Keep **one branch**, normally `main`; do not create feature/test branches for this workflow.
-Edit locally and use the [external environment](TEMPLATE.md#local-development). Run the relevant checks before publication, including these in the configured environment.
+## Deploy on Leuven
 
-```powershell
-python -m pytest -q
-python -m ruff check .
-python -m scripts.experiment0
-```
-
-Also run `python -m src.utils.run_notebooks` after notebook/visualization changes. Review the diff,
-commit the tested files and `git push` when authorized. Record the published commit and library pins.
-Fix cluster failures locally and repeat this loop rather than patching the remote implementation.
-
-## 4. Pull safely on DATA
-
-Before pulling, confirm the DATA checkout's branch, clean state and lack of active/queued/resumable
-consumers of its revision. Wait or use a separate frozen DATA checkout at a recorded commit when
-necessary; keep the same single-branch development history. Never update code/runtime still in use.
-Send these **remote Bash** commands through the verified SSH stdin channel, replacing placeholders:
+1. Edit and test locally. Review the diff, then commit and push the tested revision when authorized.
+   Use the same single branch locally, on GitHub and on VSC. Keep code and build definitions in Git.
+2. Check running, pending and resumable consumers before updating a checkout, library pin, image
+   or configuration. Wait or use a separate frozen DATA checkout for a protected revision.
+   Never change a job's source while it waits or runs.
+3. In an unused, clean DATA checkout, replace the placeholders below. Use the project's branch
+   if it differs from `main`. Check the upstream first. Stop on divergence or an unexpected pin.
 
 ```bash
 set -eu
 cd "$VSC_DATA/{{REPO_NAME}}"
 BRANCH=main
-EXPECTED_COMMIT=COMMIT_SHA
+EXPECTED_COMMIT=REVIEWED_FULL_COMMIT
 test "$(git branch --show-current)" = "$BRANCH"
 test -z "$(git status --porcelain)"
+git branch -vv
 git pull --ff-only
 test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"
+git submodule update --init -- vsc-library
 git submodule status
-PROJECT_ROOT=/allocated/selected/durable/root
-RUNTIME="$PROJECT_ROOT/{{REPO_NAME}}/runtimes/runtime-v1.sif"
+test -z "$(git status --porcelain)"
 REVISION=$(git rev-parse HEAD)
+PROJECT_ROOT=/allocated/shared/project/root
+RUNTIME="$PROJECT_ROOT/{{REPO_NAME}}/runtimes/runtime-v1.sif"
 ```
 
-Use the established branch in `BRANCH` if different. Stop on mismatches; do not force-reset, merge
-divergent histories or refresh consumer libraries incidentally. Git operations occur on DATA.
-The launcher resolves site DATA and selected scratch mount aliases before passing paths to the container.
-Use real project directories below those mounts. The launcher takes explicit paths because Leuven does not inherit arbitrary submission-shell exports.
+Check each registered library against its recorded gitlink. Keep the checkout on DATA. Submit
+from its root. Set these variables in the same shell as the later examples. Fix failures locally,
+publish a reviewed revision and repeat the affected tests.
 
-## 5. Check storage and runtime
+### Storage and runtime
 
-- **DATA:** actual Git checkout, dependency specifications and compact logs/manifests/reports.
-- **PROJECT:** datasets, weights, checkpoints, retained results, reusable caches and versioned
-  **SIF containers containing all project dependencies**. No unpacked venv/Conda trees or persistent
-  container sandboxes: file counts are strict. Recreate from recorded definitions/locks for the
-  destination; validate architecture, modules/drivers, dependencies and actual CPU/GPU behavior
-  before retiring originals. Check bytes and file counts; keep independent backups.
-- **SCRATCH, GPFS and Lustre:** temporary isolated job work only. Keep required copies durable;
-  aim for no obsolete project workspaces between workloads. Build caches are disposable.
+| Location | Project policy |
+|---|---|
+| DATA | Actual Git checkout, specifications, compact logs, manifests and reports |
+| PROJECT | Persistent inputs, weights, checkpoints, results, reusable caches and versioned SIF images |
+| Native scratch | Isolated job work and disposable caches. Use Lustre for wICE and GPFS for Mindwell |
+| `VSC_SCRATCH_NODE` | Fast local job space when available. Publish required work before the allocation ends |
 
-These are project policies, not universal VSC defaults. Use native GPFS for intensive Mindwell I/O,
-Lustre for wICE. Read suitable native PROJECT assets directly; copy only necessary cross-mounted
-working sets. Verify transfers and isolate/lock writable databases. Never silently fall back to DATA.
-Set `VSC_PROJECT_ROOT` or `{{PROJECT_UPPER}}_PROJECT_ROOT` to a shared root; the resolver appends the
-repository storage name once. Legacy `*_STAGING_ROOT` aliases remain supported. Record backups separately from
-storage lifetime; do not assume PROJECT protection. `myquota` and allocation-specific tools check quotas.
+Run `myquota` for Leuven HOME, DATA and scratch. Inspect the allocated PROJECT quota separately.
+Check both bytes and inodes on every relevant filesystem, including staging, partial outputs
+and checkpoints. Verify group permissions and independent recovery. A persistent mount alone
+provides no recovery guarantee.
 
-Both Lustre PROJECT and GPFS PROJECT remain persistent options. Store this project's authority and
-allocation in private/ignored deployment settings; `.env.local` is not sourced automatically.
-Public examples are `/lustre1/project/ALLOCATION` and `/gpfs1/project/ALLOCATION`. Do not keep permanent
-duplicate project trees by default; independent backup/outflow remains required.
+Set `VSC_PROJECT_ROOT` or `{{PROJECT_UPPER}}_PROJECT_ROOT` to the authorized **shared parent** on
+Lustre or GPFS. [The resolver](../src/utils/paths.py) appends `{{REPO_NAME}}` once. Choose one
+authoritative root per project. There is no automatic switch or DATA fallback. Read native PROJECT
+assets directly where practical. Isolate writable databases and stage only required files.
 
-For staged execution, explicitly set `{{PROJECT_UPPER}}_EXECUTION_ROOT` or `VSC_EXECUTION_ROOT` to
-the **full job/project working directory**, then use `execution_dir(...)` for staged files. Unlike
-the shared durable root, no project suffix is added. Durable helpers keep their original meaning.
-Verify only necessary staged inputs/runtime, isolate writers, publish retained outputs periodically
-and finally, then retire obsolete owned working copies after verification and consumer checks.
-wICE P100/V100 cannot access GPFS: stage before compute and publish via a node that can see both
-filesystems. The stock launcher needs durable-root visibility; adapt its binds, staged runtime,
-explicit container environment and transfer dependencies for inaccessible roots. It performs no staging.
+For staged I/O, `VSC_EXECUTION_ROOT` or `{{PROJECT_UPPER}}_EXECUTION_ROOT` specifies a **full**
+working directory for `execution_dir(...)`. Durable helpers still address PROJECT. The supplied
+launcher expects direct visibility of the durable root. It does not stage files or forward this
+override. wICE P100/V100 nodes cannot access GPFS. For such a combination, use a project launcher
+with verified native inputs and runtime, explicit container bindings and a publication step on a
+node that can see both filesystems.
 
-## 6. Validate on VSC and submit independent work
+Build a target-compatible Apptainer SIF from the reviewed definition and lock. Put **all project
+dependencies inside the image** to limit file counts. Keep build caches on native scratch and
+the versioned image under `PROJECT_ROOT/{{REPO_NAME}}/runtimes/`. Avoid unpacked venvs, Conda
+trees or persistent sandboxes on the cluster. Verify the digest, CPU architecture, modules,
+drivers, Python imports and any CUDA operations on the target. Preserve images needed for recovery.
 
-Fill `scripts/slurm/job.slurm` resource/Apptainer-module TODOs first. It requires the DATA checkout,
-PROJECT root, PROJECT SIF and expected commit, followed by Python arguments. It rejects unpacked
-runtimes, checks code state, creates isolated scratch caches and leaves workspaces for verified cleanup.
-Its CPU request uses partition-default memory: check `DefMemPerCPU`, limits and actual allocation.
-Do not combine explicit memory with `--cpus-per-task`; see the Leuven warning below.
-An explicit-memory variant must remove that CPU directive and validate the resulting thread budget.
+## Choose resources
+
+Optimize elapsed time to verified results within the approved budget. Measure queue delay,
+startup, preprocessing, computation, checkpointing, transfer and merge time separately.
+A faster GPU can lose its advantage to a longer wait or an input bottleneck.
+
+| Workload | Leuven starting point | What to measure |
+|---|---|---|
+| CPU tasks | wICE `batch` or Mindwell `batch_graniterapids` | Peak RSS, CPU time, memory bandwidth, throughput across thread counts |
+| High host memory | `bigmem` on either cluster or `hugemem` on wICE | Actual peak, per-core memory, availability and billing weight |
+| GPU | wICE `gpu_a100` or `gpu_h100`, Mindwell `gpu_b200` | VRAM, GPU utilization, host RAM, input stalls, samples per second and queue time |
+| Short functional test | Eligible wICE debug partition | Time to first valid output. Check the one-hour ceiling and debug submission limit |
+| Exploration | [Leuven OnDemand](https://ondemand.hpc.kuleuven.be/) or `interactive` | Session lifetime and resource limits. End idle sessions explicitly |
+
+The library lists maximum CPU cores per allocated GPU of 9 for P100, 4 for V100, 18 for A100,
+16 for H100 and 24 for B200. Recheck the [hardware table](../vsc-library/guides/CLUSTERS.md)
+and live partition. These are ceilings. Size the request from a pilot. Eight interactive CPUs,
+a wICE A100 MIG slice or a Mindwell RTX 5000 Ada cannot establish production performance.
+OnDemand apps consume scheduled allocations. The portal gives no queue priority. Leuven's
+dedicated `interactive` partition is credit-free. Other partitions use their own rates.
+
+For one ordinary Python process, use one task and size `--cpus-per-task`. Keep worker processes
+× numerical threads plus loader and coordinator work within the allocation. The launcher
+assigns all requested CPUs to each numerical thread pool for a single process. Reduce those
+settings for multiple workers. Additional GPUs require application support and a measured gain.
+
+On Leuven, combining explicit memory with `--cpus-per-task` can produce inconsistent CPU
+settings when memory drives allocation. The launcher uses partition-default memory.
+Check `DefMemPerCPU` and the per-GPU cap. If an explicit-memory variant is needed, remove
+the CPU directive and adapt the launcher's required `SLURM_CPUS_PER_TASK` and thread settings.
+Validate the resulting allocation and cost. Follow [site-specific guidance](https://docs.vscentrum.be/leuven/slurm_specifics.html)
+for MPI and multi-node applications.
+
+Run `sam-balance` and preview the planned job with `sam-quote sbatch` followed by the same
+submission arguments. Check `TRESBillingWeights`. Actual allocated cores, GPUs and running time
+drive charges. Memory requests can increase billed cores. Allow budget for pilots, retries and
+validation. Confirm account access and remaining allocation before scaling.
+
+## Queue limits
+
+Check **what can enter the queue** separately from **what can start**. A partition's quality
+of service (QoS) and a job's assigned QoS can differ. The account charged for the work can
+also differ from the group of jobs counted against a user limit. See
+[Leuven job limits](https://docs.vscentrum.be/leuven/slurm_specifics.html),
+[Slurm QoS](https://slurm.schedmd.com/qos.html) and
+[resource limits](https://slurm.schedmd.com/resource_limits.html).
+
+### Inspect live limits
+
+Use the actual cluster in every query. Repeat for Mindwell when relevant. Run these reads
+before planning a large submission. The last two commands can expose private account details.
+
+```bash
+CLUSTER=wice
+PARTITION=gpu_a100
+sinfo --clusters="$CLUSTER" -o '%P %a %l %D %t %G'
+scontrol --clusters="$CLUSTER" show partition "$PARTITION"
+scontrol --clusters="$CLUSTER" show partition -o
+scontrol --clusters="$CLUSTER" show config | grep -E 'MaxArraySize|SchedulerParameters'
+sacctmgr -nP show qos normal,long,debug,interactive format=Name,MaxSubmitJobsPerUser,MaxJobsPerUser,MaxTRESPerUser
+sacctmgr -nP show assoc where user="$USER" format=Cluster,Account,MaxSubmitJobs,MaxJobs,DefaultQOS
+squeue --clusters="$CLUSTER" --me --array --noheader --format='%i %P %a %q %T %R'
+```
+
+Read `QoS=` from **each partition**. The usual Leuven classes are `normal`, `long`, `debug` and
+`interactive`. Suffixes are hints. For example, a wICE check returned `normal` for
+`gpu_p100_long` and `long` for `gpu_v100_long`. Inspect the assigned job QoS and any account,
+association and group limits separately. Blank fields alone do not rule out inherited constraints.
+Ask support to confirm a hidden or ambiguous scope.
+
+| Limit | What counts | Planning consequence |
+|---|---|---|
+| `MaxSubmitJobsPerUser` | Active work, including pending and running jobs and each array element in the applicable scope | Subtract existing use across every project, account and partition sharing that limit |
+| `MaxJobsPerUser` and `MaxTRESPerUser` | Running jobs and allocated resources such as cores, GPUs or nodes | Jobs can be accepted and wait for resources to be released |
+| Association or group ceiling | Work charged to the relevant association or group, possibly including other users | Check actual aggregate use. A personal queue query cannot measure a shared group's remaining allowance |
+| `MaxArraySize` | Largest legal zero-based index is one less than this value | Also check `max_array_tasks` in scheduler parameters for a separate element-count limit |
+
+For each applicable submission ceiling compute `max(0, limit - active elements)`. Take the
+smallest available count and respect array constraints separately. For example, with a verified
+500-element ceiling and 430 active elements across the relevant partitions, at most 70 more
+fit now. If another applicable ceiling leaves 12, submit at most 12. A request for `0-99%4`
+still represents **100** submitted elements. The `%4` limits simultaneous runs within that
+array. [Slurm array semantics](https://slurm.schedmd.com/job_array.html) apply even when a
+compact `squeue` display shows a single row.
+
+### Improve turnaround
+
+1. **Keep ready work available.** Submit independent tasks together within site capacity.
+   Refill as work leaves the queue. Preserve true preparation, validation and producer dependencies.
+   For a same-cluster dependency use `afterok:JOB_ID` when appropriate. Verify handoffs between
+   clusters explicitly. Avoid default `%N` throttles, artificial chains and application job pools.
+2. **Fit work to the scheduler.** Split long separable CPU jobs into balanced, restartable shards.
+   Group tiny units to amortize startup, file creation and queue slots. Keep seeds and splits stable
+   and check exact coverage after merging. Use legal array indices with an explicit task map when
+   the scientific IDs exceed `MaxArraySize - 1`. Splitting alone cannot legalize a high index.
+3. **Request realistic time.** Use observed runtime spread plus setup, checkpoint and publication
+   margin. A shorter credible request can fit a backfill window. Avoid repeated timeouts.
+   Compare eligible partitions using expected finish time, transfer cost and hardware compatibility.
+4. **Remove measured bottlenecks.** Prepare inputs before allocating GPUs. Stage hot files once
+   per node when justified. Use distinct outputs and one verified merge writer. Apply a targeted
+   concurrency cap only for an explicit request or demonstrated storage, service or correctness
+   constraint. Document the reason and the measurement that would justify lifting it.
+5. **Escalate a real limit.** Give VSC support the cluster, partition, job IDs, timestamps, exact
+   reason, observed limits, resource measurements, required throughput and duration. Ask whether
+   a different eligible partition, approved adjustment or Tier-1 grant fits. Keep within policy.
+   Never rotate accounts, duplicate jobs or use debug queues to bypass restrictions.
+
+## Validate on the target
+
+Define pass criteria for experiment 0. Start with a bounded Slurm pilot on each relevant target.
+Check image and input identity, import and device availability, path visibility, permissions,
+thread use, peak memory, timing and numerical agreement. Test interrupted writes, independent
+workers, restart and collection on the chosen filesystem. Verify that actual logs and artifacts
+support each claim. An SSH probe, shell job or exit code alone cannot establish application
+readiness.
+
+For the supplied example, finish the module and resource placeholders in
+[`job.slurm`](../scripts/slurm/job.slurm). Set cluster, account, partition, CPUs, time and the
+verified Apptainer module. Keep GPU requests off for the synthetic CPU example.
+`#SBATCH` directives do not expand shell variables. Create the log directories before submission.
+For an authorized direct run, use the reviewed variables from [deployment](#deploy-on-leuven).
 
 ```bash
 mkdir -p output/experiment0/logs
-sbatch --clusters=wice --array=0-1 scripts/slurm/job.slurm "$PWD" "$PROJECT_ROOT" "$RUNTIME" "$REVISION" -m scripts.experiment0
+sbatch --parsable --clusters=wice --array=0-1 scripts/slurm/job.slurm \
+  "$PWD" "$PROJECT_ROOT" "$RUNTIME" "$REVISION" -m scripts.experiment0
 ```
 
-Replace the module/config and log paths together. `#SBATCH` cannot expand shell variables. The
-application must map `SLURM_ARRAY_TASK_ID` to distinct work; an array flag alone repeats a command.
-Start bounded, then test extensively against the recorded criteria: container/architecture, native
-I/O, numerical correctness, integration, resources, CPU/GPU operations and recovery/publication as
-relevant. Local tests or Slurm exit 0 alone do not establish acceptance. Reuse valid successful evidence.
+The two tasks own batches 0 and 1. Capture the returned job ID and cluster. Adapt the array
+range, application mapping and log locations together for other configurations. Verify the
+complete set in a separate non-array job after both tasks succeed. Use either direct submission
+or a plan for a given task set. Reconcile any uncertain outcome before submitting again.
 
-Submit independent work together with no default `%N` throttle or application running-job pool.
-Preserve real preparation/validation/producer-consumer dependencies and measured per-task resources.
-For work exceeding site submission capacity, prepare ready `sbatch` argument lists in JSON and preview:
+## Submit ready work
 
-```bash
-python -m src.utils.submit_jobs config/experiment0/submissions.json --cluster wice --account ACCOUNT --qos QOS --site-submit-limit VERIFIED_LIMIT
+For repeated submissions, prepare a private JSON file containing a list of `sbatch` argument
+lists. Each argument is one string. Replace placeholders with literal values. The helper does
+no shell expansion. Use one cluster, account, submission limit and partition class per plan.
+
+```json
+[
+  ["--partition=batch", "--array=0-1", "scripts/slurm/job.slurm",
+   "/data/REPO", "/project/GROUP", "/project/GROUP/REPO/runtimes/runtime-v1.sif",
+   "REVIEWED_FULL_COMMIT", "-m", "scripts.experiment0"]
+]
 ```
 
-Add `--submit` when authorized. See the scheduling details below for plan format, stable IDs and splitting.
-Keep this submitter alive: its 60-second capacity polling is separate from the optional 30-minute
-progress monitor below. Receipts/locks under `output/manifests/submissions/` survive cleanup. Resume
-the same plan to skip accepted work; reconcile uncertain acceptance with Slurm before any retry.
-
-### Speed-first execution: Open OnDemand and Slurm
-
-Optimize **elapsed time to verified results**, not token usage or minimum credits, within the
-authorized budget. Open OnDemand is an interface to scheduled resources; an editor allocation
-does not add queue priority. Submit campaigns as batch jobs, keep heavy work off login nodes,
-and stop unused interactive allocations.
-
-- **Submit independent ready jobs together, with no artificial concurrency limit by default.**
-  Use `--array=0-9`, not a percentage throttle. No application pool, `--wait`, dependency or
-  small batch chosen solely to serialize independent work. Optional `%N`/other throttles are
-  for explicit user requests or a proposed, evidence-backed storage/service/correctness limit.
-- Preserve genuine preparation/validation gates, training-before-evaluation and producer/consumer
-  dependencies. Use same-cluster `afterok` where suitable; verify cross-cluster hand-offs explicitly.
-- Especially split separable CPU tests/evaluations: ten balanced roughly two-hour jobs can replace
-  one twenty-hour job. Preserve scientific splits/seeds and exact shard coverage; validate merges.
-  Batch tiny items to amortize startup. Two hours is an example, not a walltime rule.
-- **Slurm/site limits** govern available resources, priority, account/QoS running resources,
-  submitted pending+running jobs and array size. Inspect live limits; do not hard-code a universal
-  cap. When submission capacity is full, automatically refill as slots become available.
-  Split plans into site-admissible arrays with stable work IDs; do not split by an arbitrary
-  desired number of running jobs. `%N` does not reduce the submitted-job count.
-- Request measured CPUs, RAM, GPUs and realistic walltime **per task**. Short suitable jobs can
-  backfill; oversized allocations can queue longer. Worker processes × numerical threads must
-  fit the allocation; more Slurm tasks/GPUs do not parallelize code that cannot use them.
-  Leuven currently warns against combining explicit memory with `--cpus-per-task` (`srun` can fail).
-  The launcher requests CPUs and partition-default memory: verify `DefMemPerCPU`/limits and actual
-  allocation. An explicit-memory variant must remove the CPU directive and validate its thread budget.
-- Give shards distinct outputs and temporary paths; use one validated merge writer. Measure
-  queue/setup/run/merge time and I/O. For a demonstrated bottleneck, explain evidence and propose
-  a targeted limit. Preserve successful work; never duplicate a pending or ambiguously submitted job.
-
-The template's `submit_jobs.py` has no running-job cap. Its **explicit site submission ceiling**
-is a queue-admission setting, verified for the supplied user/account/QoS/cluster scope, not a
-project speed preference. It polls every 60 seconds while full/unavailable, records accepted IDs,
-and resumes without resubmitting them. RPCs are serialized only to record acceptance safely;
-jobs are not awaited. The plan contains ready `sbatch` argument lists, with no shell evaluation.
-Preview is default; `--submit` requires authorization. Unthrottled arrays split to available
-submission slots, preserving their original task IDs; IDs must fit the site's MaxArraySize.
-Declare arrays in the plan, not hidden script/environment defaults. Select work from a stable
-task-ID manifest, never a chunk's `SLURM_ARRAY_TASK_COUNT`/`MIN`/`MAX`, which change when split.
-Explicitly throttled arrays wait for whole-array admission; oversized ones require a reviewed
-split so their requested running limit is not silently multiplied.
-Broader association/partition limits may still reject admission: definite capacity refusals retry;
-generic QoS/resource errors or uncertain acceptance stop for reconciliation, never blind retries.
-Keep the submitter alive while filling the queue; restart with the same plan/receipt after interruption.
-
-`run_notebooks.py` uses available CPUs (and Slurm's per-task budget), with one numerical thread
-per notebook by default; `--threads` and optional lower `--workers` share that budget. This is
-**allocation safety**, not a cap on independent Slurm jobs. Its 1,800-second per-notebook timeout
-is adjustable with `--timeout`. There is no four-worker default.
-
-Template references reviewed 22-12-2026 at VSC Library pin
-`7d55b8038a52be6edc0ad3bf46a29f06c79fb4d8`: `guides/HPC_AND_ACCESS.md`, `STORAGE.md`,
-`SOFTWARE.md`, `SLURM.md`; snapshot `source/accounts/{mfa_login_smallstep,ssh_agent_windows}.rst` and
-`source/leuven/{slurm_specifics,tier2_hardware/parallel_filesystems}.rst`.
-Live sources: [storage](https://docs.vscentrum.be/leuven/tier2_hardware/parallel_filesystems.html),
-[Leuven Slurm](https://docs.vscentrum.be/leuven/slurm_specifics.html),
-[arrays](https://slurm.schedmd.com/job_array.html),
-[containers](https://docs.vscentrum.be/compute/software/installing_software/containers.html).
-Library auto-login, DATA-environment and throttled-array examples are **not our project policy**;
-adapt them in the project, never edit the reference submodule.
-
-## 7. Inspect progress, including long waits
-
-Use the project's actual cluster/job IDs; keep log reads bounded and inspect required artifacts:
+Run the standard-library submitter from the reviewed DATA checkout with a compatible Python
+and access to Slurm commands. The following **preview** contacts no scheduler and writes no receipt.
+Set `LIMIT` to the verified per-user ceiling for the count, not the current free space.
 
 ```bash
-squeue --clusters=all --me
-sacct --clusters=all -j JOB_ID --format=JobID,State,Elapsed,AllocCPUS,TotalCPU,MaxRSS,ExitCode
+python -m src.utils.submit_jobs /private/path/plan.json \
+  --cluster wice --account "$ACCOUNT" --site-submit-limit "$LIMIT"
+```
+
+- By default it counts the user's expanded queue across the whole chosen cluster. For a verified
+  partition class, add `--count-partitions "$PARTITIONS"` with **every** partition sharing that
+  ceiling as one comma-separated list. Inspect the mapping above first. The filter only changes
+  `squeue`. When filtering, include one explicit `--partition=NAME` from that list in every
+  plan entry so newly submitted work is counted. The submitter cannot detect an omitted peer
+  partition. Use the cluster-wide count if the mapping is unclear.
+- Use `--qos` only for an explicitly assigned **job** QoS. It is passed to `sbatch`. The queue
+  count spans billing accounts and job QoS values. Never infer `--qos` from a partition name.
+- The helper models one per-user submission limit. Verify other constraints separately before
+  using automatic refill. If a shared, cross-cluster or additional limit could bind, use a
+  reviewed plan sized to all constraints or a project-specific admission check. Slurm remains
+  authoritative. A snapshot cannot reserve slots.
+- With authorization, append `--submit` to the reviewed command. Keep one submitter alive per
+  plan under site rules. It checks capacity every 60 seconds by default when blocked, preserves
+  absolute task IDs and splits unthrottled arrays to fit. An explicitly throttled array must fit
+  intact. Do not mix multiple submitters that assume exclusive access to the same capacity.
+- Review `output/manifests/submissions/` for accepted IDs, task ranges, locks and pending
+  acknowledgements. Restart the **same** plan and submission identity to skip accepted work.
+  Changing the account, job QoS or plan can create a separate receipt. Never use a new identity
+  to retry uncertain tasks. Match the receipt to Slurm first. A failed queue query cannot be
+  treated as an empty queue.
+
+## Tier-1 Sofia
+
+### Obtain access
+
+Use the [current VSC Compute call](https://www.vscentrum.be/compute) for eligibility, forms,
+limits and cut-off dates. A Leuven credit account or working SSH certificate alone cannot grant
+Sofia access. Select the route that fits the proposed work.
+
+| Situation | Action |
+|---|---|
+| An active Tier-1 project already covers the work | Ask the project moderator to confirm scope and membership. Check the award and resources in [VSC Hub](https://hub.vscentrum.be/). |
+| New code needs a Tier-1 benchmark | Apply for a rolling **Starting Grant**. Use the current form, include a short public abstract and describe compatibility and scaling tests. For Sofia, send the completed application to `support@vscentrum.be` with the local VSC coordinator in copy, following the current call. |
+| A full campaign has benchmark evidence | Prepare the regular application in English using the current form. Submit through the EasyChair link on the call page. Proposals are grouped at cut-off dates. Allow for review before the planned start. |
+
+Benchmark a representative workload on Tier-1 at the proposed CPU or GPU counts. Keep problem
+size and evaluation criteria comparable. Record throughput, elapsed time, memory, I/O and scaling
+efficiency. For each job class, multiply measured hours by allocated GPUs or CPU cores and
+planned repetitions, then sum by resource. For example, 40 runs of 3 hours on 2 GPUs require
+240 GPU-hours. Justify validation and retry allowances separately. Include input, intermediate,
+checkpoint and output storage plus transfer time. Explain where adding resources stops helping.
+
+After approval, verify membership, approved work, remaining resources, storage allowance and end
+date in Hub. Confirm the exact Slurm account in the award. A Hub label may differ from the
+account string. Check [service status](https://status.vscentrum.be/tier1_compute.html), then use
+[the portal](https://portal.sofia.vub.be/) or `ssh VSC_USER@login.sofia.vub.be` with VSC
+authentication. Verify the first host fingerprint against the
+[official Sofia guide](https://docs.vscentrum.be/brussel/tier1_sofia.html).
+
+### Prepare Sofia jobs
+
+**Use a separate site launcher and explicit path configuration.** Sofia has its own HOME and
+allocated project scratch. Leuven `VSC_HOME` and `VSC_DATA` are unavailable as direct mounts.
+The template's `on_vsc()` detects `VSC_DATA`. On Sofia it can select local paths accidentally.
+Do not invent a DATA path or run the Leuven launcher or submitter unchanged.
+
+Use the reviewed commit and pins, a compatible versioned SIF and a verified working set in
+approved Sofia storage. Test path resolution, write isolation, device access, recovery and return
+of results before scaling. Load the Sofia toolchain in the job. Jobs start in a clean environment.
+Pass only necessary variables and avoid `--export=ALL`.
+
+Use Sofia's own `sinfo`, `squeue --me --array`, `scontrol show partition` and `sacct -j JOB_ID`.
+Inspect the local QoS, account, array limits and pending reasons. Omit Leuven cluster selectors
+and credit tools. Check HOME and the awarded project directory separately for used and allowed
+bytes and file counts. Confirm the project fileset with support if the shared quota is unclear.
+
+| Partition | Intended use |
+|---|---|
+| `zen5_dense` | General CPU work |
+| `zen5_himem` | High host-memory CPU work |
+| `zen4_h200` | GPU batch work with **exactly 24 CPU cores per GPU** |
+| `zen5_vis` | Visualization and light debugging. The default `vsc` account is credit-free, limited to one GPU and 32 CPUs per user across concurrent jobs |
+
+For a one-GPU pilot, use the following resource directives in a Sofia-specific script. Replace
+the account and time with award and pilot values. Two GPUs with one task per GPU require
+48 CPU cores in total. Sofia rejects `--mem`, `--mem-per-cpu` and `--mem-per-gpu`.
+
+```bash
+#SBATCH --account=AWARDED_ACCOUNT
+#SBATCH --partition=zen4_h200
+#SBATCH --nodes=1
+#SBATCH --gpus-per-node=1
+#SBATCH --ntasks-per-gpu=1
+#SBATCH --cpus-per-task=24
+#SBATCH --time=HH:MM:SS
+```
+
+### Transfer and return
+
+Use the [managed Globus collections](https://docs.vscentrum.be/globus/collections.html) and the
+[library's preview example](../vsc-library/guides/SOFIA.md#powershell-preview). A managed
+transfer can continue after the PC disconnects. Check listing, consent, case and permissions
+on both sides. The Leuven GPFS project collection starts at `/GROUP/PROJECT/`. In **VSC sofia
+projects**, locate `/sofia/projects/GRANT/PROJECT/` by listing the parent first.
+
+1. Copy only authorized inputs to a fresh version directory. Use one-way transfers, checksum
+   verification and no destination deletion. A dry run checks the requested paths only. Checksum
+   synchronization can overwrite different files with the same name.
+2. Record the task ID. Check `globus task show TASK_ID` or **Activity** until `SUCCEEDED`,
+   then verify the destination manifest. For estimates use bytes divided by measured throughput
+   in that direction. Include small-file and verification overhead.
+3. Keep one writer site per run. Return closed checkpoints periodically and verified results,
+   logs and receipts to the authoritative Leuven project. Preserve independent backups.
+   Check the existing task before retrying an interrupted transfer.
+4. Finish and verify return **before grant expiry**. Daily snapshots provide a short seven-day
+   recovery window. At expiry compute and write access end. The documented 60-day Globus
+   retrieval window ends in deletion of project data. Recheck the award and retention policy.
+
+## Monitor and recover
+
+For Leuven, replace the cluster and job ID below. On Sofia omit `--clusters`. Inspect the
+application's actual log files, including stderr, and compare all expected tasks with receipts.
+
+```bash
+squeue --clusters="$CLUSTER" --me --array --format='%.20i %.18P %.12T %.12M %R'
+scontrol --clusters="$CLUSTER" show job JOB_ID
+sacct --clusters="$CLUSTER" -j JOB_ID --format=JobID,State,Elapsed,AllocCPUS,TotalCPU,MaxRSS,ExitCode
 tail -n 80 output/experiment0/logs/JOB.log
-sacctmgr show qos normal,long,debug,interactive format=Name,MaxSubmitJobsPerUser,MaxTRESPerUser
-scontrol --clusters=wice show config | grep MaxArraySize
-sam-balance
-myquota
 ```
 
-Read logs/stderr, resource use, warnings, coverage and output integrity for every test. Record
-revision/image/config, job IDs, outcomes and evidence in manifests and `AGENTS_MEMORY.md`.
+Read step rows for memory use. Sampled `MaxRSS` can miss peaks. Measure GPU memory and
+utilization in the application or allocation. A missing queue entry requires a check of terminal
+accounting, exit codes, logs and outputs. A job may pass through several
+[Slurm reason codes](https://slurm.schedmd.com/job_reason_codes.html).
 
-### Long waits and progress monitoring
+| Observation | Response |
+|---|---|
+| `Priority`, `Resources`, reservation or maintenance | A valid request can wait. Inspect availability and constraints. Review the size and time of future submissions. Start estimates can change. |
+| Submit limit or definite refusal | Recheck **all** relevant active elements and limits. Refill after capacity returns. A generic QoS error needs diagnosis before retrying. |
+| Running job, CPU, GPU or node limit | Inspect allocated resources across running work. More pending jobs cannot release those resources. |
+| `Dependency` or `DependencyNeverSatisfied` | Check producer state, exit code and output integrity before changing the workflow. |
+| Account, association or QoS error | Verify account membership, balance, grant expiry, allowed partition, requested resources and assigned QoS. |
+| Out of memory, timeout or node failure | Review step logs, measured host RAM and VRAM, walltime, checkpoints and remaining coverage. Correct the cause and resume only verified missing work. |
+| Unknown submission outcome | Reconcile job IDs, timestamps, arguments, logs and receipts. Keep uncertain locks until resolved. Never submit a duplicate as a test. |
 
-For a long GPU queue or running campaign, an agent may set up a **temporary check every 30 minutes**
-within the authorized task rather than hold the session open. Record its ID, owner, exact job IDs,
-cluster, evidence paths, last state and completion criteria in the task/run record. Reuse an existing
-monitor instead of duplicating it. Run it where the approved SSH access is available: cloud tasks do
-not inherit the local Windows certificate, and a local scheduler requires its host to stay available.
+For a long wait an authorized agent may use one temporary **30-minute progress check**. Record
+owner, monitor ID, cluster, jobs, evidence paths and termination criteria. Run it where the
+approved SSH agent is available. Inspect state, accounting, log tails and expected artifacts.
+Report meaningful changes. If access expires, request manual renewal once and pause as needed.
+Monitoring grants no permission to submit, retry, cancel or delete work. After reporting all
+terminal outcomes, remove the temporary monitor. Also remove it if monitoring is cancelled.
 
-Each check uses bounded read-only SSH to inspect `squeue`/`sacct`, relevant log tails, progress and
-expected artifacts. Do not treat an absent queue entry as success: confirm terminal accounting status
-and required outputs. Report meaningful changes/failures or completed results; stay quiet when unchanged.
-On expired/missing authentication, tell the user to run `step ssh login --context VSC`, wait for them,
-and pause the monitor if necessary; never automate MFA or send repeated renewal requests.
-
-Once all tracked jobs have terminal outcomes and their evidence has been assessed, report the outcome,
-record unresolved failures/cleanup, then **delete the temporary monitoring task automatically**.
-Stop/remove it also when monitoring is cancelled or abandoned; record why. Monitoring cannot authorize
-new submissions, retries, cancellations or deletion of remote work. This job-progress scheduling is
-allowed; the separate ban on scheduled authentication reminders still applies.
-
-## 8. Publish, clean up and report
-
-Publish required results/checkpoints to PROJECT periodically and at completion; verify content and
-write completion pointers last. Test checkpoint/signal/requeue behavior before enabling it; the
-launcher provides no automatic checkpoint or requeue protocol. Scratch loss must not erase required work.
-
-Track every temporary checkout/script/transfer/test artifact/workspace created on all tiers.
-After verified publication and confirmation that no active/queued/resumable job needs it, delete
-only the exact obsolete owned path. Review both GPFS and Lustre project scratch; preserve recovery
-state. Never wipe shared roots or rely on purge/touching. Node-local scratch can vanish at job end.
-Record cleanup done/deferred and why; preserve required DATA evidence, PROJECT assets/images and backups.
-
-```bash
-python -m src.utils.clean_run                     # preview disposable output
-python -m src.utils.clean_run --clean --approve HASH  # one fully reviewed set
-python -m src.utils.clean_run --processed        # also preview processed inputs
-```
-
-Stop writers and retain useful logs first. These commands do not retire scratch workspaces or delete
-raw inputs, checkpoints, runtimes, reusable caches or libraries. Report local checks and actual VSC
-acceptance separately, including remaining failures, deferred cleanup and monitor removal.
-
-## 9. Change durable storage only through an accepted migration
-
-Plan separately with authorization: inventory jobs/resume consumers, databases, locks, links, quotas
-and permissions; agree a safe cutover. Snapshot databases consistently rather than copying live files.
-Verify checksums and required links; review destination group/ACL access before exposing private data.
-Update private roots, runtime pointers, binds and validation rules while preserving historical receipts.
-Run bounded target-node execution, resume and periodic/final publication checks. Preserve rollback
-copies until acceptance, independent recovery copies and absence of old-path consumers are verified;
-then retire only scoped obsolete copies. Record justified project-specific exceptions. A new allocation
-or a template-document update does not authorize migration or change an active campaign.
+For long jobs, save application, RNG and data-order state periodically to protected storage.
+Validate complete checkpoints before publishing a completion pointer. Test signal handling,
+resume and any bounded requeue protocol under Slurm first. The stock launcher does not
+implement these. The [checkpoint example](<../vsc-library/slurm templates/checkpoint.slurm>)
+requires a cooperating application. Preserve logs across attempts.
 
 ## Result collection
 
-For the unmodified synthetic configuration use **two** array tasks, indices 0 and 1.
-The application reads the absolute task index even if submission is split. Each batch
-includes all three variants. The full draw stream is cheap to regenerate here. Group tiny
-items in real workloads, stage large inputs and models once per node when appropriate,
-and benchmark throughput, peak memory, thread counts and publication time before scaling.
-
-1. Initialize the project locally, review the lock and build a versioned target-compatible
-   PROJECT SIF. Install locked dependencies inside the image. Keep package caches and build
-   intermediates on native scratch. Verify the SIF digest, Python, NumPy and imports inside
-   the actual container. Never copy a Windows environment. Record the Git revision, locks,
-   runtime hash, pin, config and array mapping in a protected receipt.
-2. Check that the selected PROJECT tree is writable, disjoint from DATA and visible on target
-   nodes. Use one producer per planned batch. A writer claims a batch exclusively and flushes,
-   reopens and validates before rename. Check these semantics on the chosen filesystem.
-   Local and remote processes must never concurrently write into a synced replica.
-   Preserve job logs while reconciling, compact accepted logs into a reviewed archive if useful.
-3. After successful terminal accounting and a quiescent tree run a separate non-array job
-   with the same launcher and `-m scripts.experiment0 --verify`. Preserve the emitted JSON
-   line separately as the trusted SHA-256 inventory, excluding wrapper output. Compare the
-   job IDs, expected complete ranges, runtime versions and scientific values with known
-   fixtures. Verify interrupted runs, missing-batch resume and conflicts before scaling.
-4. Transfer only validated complete version directories to a separate authorized staging
-   area. Independently retrieve and authenticate the inventory. In the corresponding locked
-   local environment run `python -m scripts.experiment0 --collect STAGED_VERSION INVENTORY_JSON`.
-   It validates the source and local conflicts before publication and rechecks the local tree.
-   Rerun verification and analysis. Preserve both sides on any mismatch. No deletion or
-   automatic cross-site reconciliation is performed.
-5. For existing studies follow [both-site migration](TEMPLATE.md#migrating-an-existing-repository)
-   independently on each authoritative copy. Retain intermediate evidence until acceptance,
-   restore checks, consumer reconciliation and explicit cleanup authorization.
-
-### Evidence boundaries
-
-A standalone shell probe can test Slurm and native file operations without installing any
-project dependencies. It cannot certify a SIF, CUDA, runtime imports, PROJECT publication,
-scientific equivalence or full application recovery. Record which gates actually ran.
+1. Confirm terminal accounting, coverage and a quiescent source. Run the same launcher in a
+   separate **non-array** allocation with `-m scripts.experiment0 --verify`. Compare the expected
+   ranges, configuration, numerical reference and runtime. Save the emitted JSON inventory
+   separately from wrapper output alongside the source and job evidence.
+2. Transfer the complete verified version into fresh, approved staging. Obtain the trusted
+   inventory independently. In the corresponding locked local checkout run
+   `python -m scripts.experiment0 --collect STAGED_VERSION INVENTORY_JSON`.
+   The collector checks source identity and local conflicts before publication and verifies
+   the complete destination. Preserve both sides on any discrepancy.
+3. Repeat `--verify`, run the analysis and check the actual figures, reports and captions.
+   Record local checks, target tests, job IDs, validated outcomes, missing evidence and unresolved
+   failures separately in [run history](AGENTS_MEMORY.md). Keep private details out of Git.
+4. Verify retained results, checkpoints, receipts, backups and recovery before removing any
+   temporary artifact. Check active, pending and resumable consumers on both GPFS and Lustre.
+   Clean only exact, authorized, obsolete workspaces. Leave project scratch empty between
+   workloads when recovery permits. Never wipe shared roots or depend on purge.
+   [Local cleanup](TEMPLATE.md#reviewed-cleanup) is a separate previewed operation.
+   Document what was cleaned and anything deferred.

@@ -48,12 +48,27 @@ def project_root() -> Path:
     if not on_vsc():
         return root or REPO_ROOT
     if root is None:
-        raise ValueError(f"Set {PROJECT_ENV_VARS[0]} or VSC_PROJECT_ROOT to allocated PROJECT storage.")
+        raise ValueError(
+            f"Set {PROJECT_ENV_VARS[0]} or VSC_PROJECT_ROOT to allocated PROJECT storage."
+        )
     resolved = root.resolve()
-    protected = [REPO_ROOT, *filter(None, (_env_path(key) for key in (
-        "VSC_DATA", "VSC_HOME", "VSC_SCRATCH", "VSC_SCRATCH_NODE",
-        "VSC_SCRATCH_GPFS1", "VSC_SCRATCH_LUSTRE1",
-    )))]
+    protected = [
+        REPO_ROOT,
+        *filter(
+            None,
+            (
+                _env_path(key)
+                for key in (
+                    "VSC_DATA",
+                    "VSC_HOME",
+                    "VSC_SCRATCH",
+                    "VSC_SCRATCH_NODE",
+                    "VSC_SCRATCH_GPFS1",
+                    "VSC_SCRATCH_LUSTRE1",
+                )
+            ),
+        ),
+    ]
     for path in protected:
         other = path.resolve()
         if resolved.is_relative_to(other) or other.is_relative_to(resolved):
@@ -73,8 +88,10 @@ def execution_root() -> Path:
         return _asset()
     if on_vsc():
         for protected in (REPO_ROOT, _env_path("VSC_DATA"), _env_path("VSC_HOME")):
-            if protected is not None and (root.resolve().is_relative_to(protected.resolve())
-                    or protected.resolve().is_relative_to(root.resolve())):
+            if protected is not None and (
+                root.resolve().is_relative_to(protected.resolve())
+                or protected.resolve().is_relative_to(root.resolve())
+            ):
                 raise ValueError("Execution assets must be separate from checkout/DATA/HOME.")
     return root
 
@@ -102,7 +119,11 @@ def scratch_root() -> Path:
 
 def _relative_parts(name: str) -> tuple[str, ...]:
     parts = tuple(name.split("/"))
-    if any(p in {"", ".", ".."} or p.endswith((" ", ".")) for p in parts) or "\\" in name or ":" in name:
+    if (
+        any(p in {"", ".", ".."} or p.endswith((" ", ".")) for p in parts)
+        or "\\" in name
+        or ":" in name
+    ):
         raise ValueError("Use a relative identifier with / separators and no traversal.")
     return parts
 
@@ -118,8 +139,10 @@ def _contained(root: Path, *parts: str) -> Path:
 
 def reject_links(path: Path) -> None:
     for item in (path, *path.parents):
-        if os.path.lexists(item) and (item.is_symlink() or
-                getattr(item.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        if os.path.lexists(item) and (
+            item.is_symlink()
+            or getattr(item.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
             raise ValueError(f"Refusing linked path: {item}")
 
 
@@ -134,15 +157,27 @@ def work_dir(*, claim: bool = False) -> Path:
     if on_vsc():
         raise ValueError("Use VSC scratch and the PROJECT SIF on VSC.")
     name = "Template" if WORK_NAME.startswith("{") else WORK_NAME
-    root = Path(os.environ.get("PROJECT_WORK_DIR", Path.home() / "Project Work" / name)).expanduser()
-    if (not root.is_absolute() or ".." in root.parts or root.is_relative_to(REPO_ROOT)
-            or REPO_ROOT.is_relative_to(root) or root == Path.home() / "Project Work"
-            or any(p.casefold() == "_shared" for p in root.parts)):
+    root = Path(
+        os.environ.get("PROJECT_WORK_DIR", Path.home() / "Project Work" / name)
+    ).expanduser()
+    if (
+        not root.is_absolute()
+        or ".." in root.parts
+        or root.is_relative_to(REPO_ROOT)
+        or REPO_ROOT.is_relative_to(root)
+        or root == Path.home() / "Project Work"
+        or any(p.casefold() == "_shared" for p in root.parts)
+    ):
         raise ValueError("Choose an absolute, separate project work directory.")
     marker = checked_child(root, ".project-root")
-    if any((p / ".git").exists() or ((p / ".project-root").exists()
-           and Path((p / ".project-root").read_text("utf-8").strip()) != REPO_ROOT)
-           for p in root.parents):
+    if any(
+        (p / ".git").exists()
+        or (
+            (p / ".project-root").exists()
+            and Path((p / ".project-root").read_text("utf-8").strip()) != REPO_ROOT
+        )
+        for p in root.parents
+    ):
         raise ValueError("Do not nest work inside another project.")
     if marker.exists():
         if Path(marker.read_text("utf-8").strip()) != REPO_ROOT:
@@ -169,7 +204,11 @@ def new_workspace(agent: str | None = None) -> Path:
 
 
 def models_dir(*parts: str) -> Path:
-    return checkpoints_dir(*parts) if on_vsc() else checked_child(work_dir(claim=True), "models", *parts)
+    return (
+        checkpoints_dir(*parts)
+        if on_vsc()
+        else checked_child(work_dir(claim=True), "models", *parts)
+    )
 
 
 def _under(root: Path, *parts: str) -> Path:
@@ -236,7 +275,11 @@ def runtimes_dir(*parts: str) -> Path:
 
 def cache_dir(*parts: str) -> Path:
     """Reusable caches; temporary caches belong in workspace_dir()."""
-    return _asset("cache", *parts) if on_vsc() else checked_child(work_dir(claim=True), "cache", *parts)
+    return (
+        _asset("cache", *parts)
+        if on_vsc()
+        else checked_child(work_dir(claim=True), "cache", *parts)
+    )
 
 
 def workspace_dir(run_id: str) -> Path:
@@ -288,7 +331,20 @@ def resolve_writable(preferred: Path) -> Path:
 
 
 def describe() -> dict[str, str]:
-    return {"project": PROJECT_NAME, "on_vsc": str(on_vsc()), "repo_root": str(REPO_ROOT),
-            **{f.__name__: str(f()) for f in (
-                project_root, execution_root, data_root, scratch_root, outputs_dir, results_dir, runtimes_dir,
-            )}}
+    return {
+        "project": PROJECT_NAME,
+        "on_vsc": str(on_vsc()),
+        "repo_root": str(REPO_ROOT),
+        **{
+            f.__name__: str(f())
+            for f in (
+                project_root,
+                execution_root,
+                data_root,
+                scratch_root,
+                outputs_dir,
+                results_dir,
+                runtimes_dir,
+            )
+        },
+    }

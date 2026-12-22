@@ -27,9 +27,7 @@ def initializer(tmp_path, monkeypatch):
 def test_description_round_trips_toml_json_and_prose(initializer, tmp_path):
     description = 'Quoted "research" at C:\\work\nwith a second line'
     placeholder = token("DESCRIPTION")
-    (tmp_path / "pyproject.toml").write_text(
-        f'description = "{placeholder}"\n', encoding="utf-8"
-    )
+    (tmp_path / "pyproject.toml").write_text(f'description = "{placeholder}"\n', encoding="utf-8")
     (tmp_path / "example.ipynb").write_text(
         json.dumps({"cells": [{"source": [placeholder]}]}), encoding="utf-8"
     )
@@ -37,7 +35,9 @@ def test_description_round_trips_toml_json_and_prose(initializer, tmp_path):
     changed, unknown = initializer.substitute({"DESCRIPTION": description}, dry_run=False)
     assert len(changed) == 3 and not unknown
     assert tomllib.loads((tmp_path / "pyproject.toml").read_text())["description"] == description
-    assert json.loads((tmp_path / "example.ipynb").read_text())["cells"][0]["source"] == [description]
+    assert json.loads((tmp_path / "example.ipynb").read_text())["cells"][0]["source"] == [
+        description
+    ]
     assert (tmp_path / "README.md").read_text() == description
 
 
@@ -65,7 +65,7 @@ def test_valid_dry_run_writes_nothing(initializer, tmp_path):
 def test_custom_submodule_nested_repo_and_environment_are_untouched(initializer, tmp_path):
     (tmp_path / ".gitmodules").write_text(
         '[submodule "reference"]\n\tpath = references/custom-library\n'
-        '\turl = https://example.invalid/reference.git\n'
+        "\turl = https://example.invalid/reference.git\n"
     )
     protected = []
     for name, marker in [
@@ -107,15 +107,27 @@ def test_names_and_credential_url(initializer, tmp_path, monkeypatch):
     metadata = tmp_path / "pyproject.toml"
     metadata.write_text('name = "' + token("PACKAGE_NAME") + '"')
     doc = tmp_path / "TEMPLATE.md"
-    doc.write_text("|".join(token(key) for key in ["PROJECT_NAME","REPO_NAME","PAPER_NAME","WORK_NAME"]))
+    doc.write_text(
+        "|".join(token(key) for key in ["PROJECT_NAME", "REPO_NAME", "PAPER_NAME", "WORK_NAME"])
+    )
     monkeypatch.setattr(initializer, "TEMPLATE_DOC", doc)
-    with pytest.raises(SystemExit,match="HTTPS"):
-        initializer.main(["My Study","--repo-url","https://fixture@example.invalid/repo"])
-    args = ["My Study","--repo-name","Repository","--package-name","my_study",
-            "--work-name","Study Test","--paper-name","Study Manuscript",
-            "--repo-url","https://example.invalid/repo"]
+    with pytest.raises(SystemExit, match="HTTPS"):
+        initializer.main(["My Study", "--repo-url", "https://fixture@example.invalid/repo"])
+    args = [
+        "My Study",
+        "--repo-name",
+        "Repository",
+        "--package-name",
+        "my_study",
+        "--work-name",
+        "Study Test",
+        "--paper-name",
+        "Study Manuscript",
+        "--repo-url",
+        "https://example.invalid/repo",
+    ]
     assert initializer.main(args) == 0
     assert doc.read_text() == "My Study|Repository|Study Manuscript|Study Test"
     assert tomllib.loads(metadata.read_text())["name"] == "my_study"
-    with pytest.raises(SystemExit,match="Already"):
+    with pytest.raises(SystemExit, match="Already"):
         initializer.main(args)

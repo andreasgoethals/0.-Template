@@ -1,15 +1,10 @@
-"""Turn this checkout into a real project. Run it once, right after "Use this template".
+"""Initialize a fresh repository created with GitHub's "Use this template".
 
-    python _template/init_project.py CreditICL
-    python _template/init_project.py CreditICL --dry-run
-    python _template/init_project.py CreditICL --repo-url https://github.com/me/CreditICL
+    python -B _template/init_project.py RiskStudy --dry-run
+    python -B _template/init_project.py RiskStudy
 
-No copying: this repository already *is* the template, so the whole job is to replace every
-`{{PLACEHOLDER}}` in every text file with a real value, and print the steps it deliberately does
-not take.
-
-No installs or Git changes; it only reads Git metadata and does not delete `_template/` for you.
-Each of those reaches outside this directory or throws files away, so each is printed instead.
+Validate substitutions before writing and print the remaining setup steps.
+Installation, Git operations and removal of the initializer are separate.
 """
 
 from __future__ import annotations
@@ -38,14 +33,47 @@ GITHUB_OWNER = "andreasgoethals"
 #: File types whose text is substituted. The guard is for the day someone adds an image — a
 #: binary quietly mangled by a regex surfaces much later. `""` covers dotfiles.
 TEXT_SUFFIXES = frozenset(
-    {".py", ".md", ".toml", ".yaml", ".yml", ".cff", ".txt", ".ipynb", ".slurm",
-     ".sh", ".cfg", ".ini", ""}
+    {
+        ".py",
+        ".md",
+        ".toml",
+        ".yaml",
+        ".yml",
+        ".cff",
+        ".txt",
+        ".ipynb",
+        ".slurm",
+        ".sh",
+        ".cfg",
+        ".ini",
+        "",
+    }
 )
 
 #: Never touched. `_template/` is about to be deleted, and its own documentation quotes
 #: placeholders as examples, which substitution would destroy.
-SKIP_DIRS = frozenset({".git", "_template", "tfm-library", "vsc-library", "dm-library", ".venv", "venv", "__pycache__",
-                       ".pytest_cache", ".ruff_cache", "output", "data", "runtimes", "cache", "models", "checkpoints", "build", "dist"})
+SKIP_DIRS = frozenset(
+    {
+        ".git",
+        "_template",
+        "tfm-library",
+        "vsc-library",
+        "dm-library",
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        "output",
+        "data",
+        "runtimes",
+        "cache",
+        "models",
+        "checkpoints",
+        "build",
+        "dist",
+    }
+)
 
 #: Upper-case names only, never after a `$`: GitHub Actions expressions look like
 #: `${{ matrix.python-version }}`, which a naive substitution would destroy.
@@ -113,18 +141,33 @@ def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
     paper = args.paper_name or project + " Paper"
     package = args.package_name or re.sub(r"[^a-z0-9]", "", project.lower())
     for name in (repo, work, paper, project):
-        if (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_ .-]{0,99}",name)
-                or name.endswith((" ", ".")) or name.casefold() == "_shared"
-                or re.fullmatch(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?",name)):
-            raise SystemExit("Use portable folder names with letters, digits, spaces, dots, _ or -.")
+        if (
+            not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_ .-]{0,99}", name)
+            or name.endswith((" ", "."))
+            or name.casefold() == "_shared"
+            or re.fullmatch(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", name)
+        ):
+            raise SystemExit(
+                "Use portable folder names with letters, digits, spaces, dots, _ or -."
+            )
     if not NAME_RE.fullmatch(package) or not project[0].isalpha():
         raise SystemExit("Use a letter first and a simple package name.")
-    if paper.casefold() in {REPO_ROOT.name.casefold(),repo.casefold()}:
+    if paper.casefold() in {REPO_ROOT.name.casefold(), repo.casefold()}:
         raise SystemExit("Paper and repository must be separate.")
-    url = args.repo_url or detected_repo_url() or f"https://github.com/{GITHUB_OWNER}/{repo.replace(' ', '-')}"
+    url = (
+        args.repo_url
+        or detected_repo_url()
+        or f"https://github.com/{GITHUB_OWNER}/{repo.replace(' ', '-')}"
+    )
     parsed = urlsplit(url)
-    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
-            or parsed.query or parsed.fragment or any(c.isspace() for c in url)):
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.query
+        or parsed.fragment
+        or any(c.isspace() for c in url)
+    ):
         raise SystemExit("Supply --repo-url with a clean public HTTPS repository URL.")
     return {
         "PROJECT_NAME": project,
@@ -140,8 +183,8 @@ def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
         # One sentence, reused in the README's opening line and pyproject's `description` —
         # so an agent initialises in one command instead of editing two files and getting them
         # slightly different.
-        "DESCRIPTION": args.description or f"{project} — PhD research, KU Leuven: machine "
-                                           f"learning on tabular data.",
+        "DESCRIPTION": args.description
+        or f"{project} — PhD research, KU Leuven: machine learning on tabular data.",
         "YEAR": str(today.year),
         # DD-MM-YYYY: the changelog convention. Not ISO, deliberately — one format everywhere.
         "DATE": today.strftime("%d-%m-%Y"),
@@ -153,15 +196,17 @@ def text_files() -> list[Path]:
     """Discover project text without descending into submodules, environments or links."""
     found = []
     submodules = set()
-    for line in git("config", "--file", ".gitmodules", "--get-regexp",
-                    r"^submodule\..*\.path$").splitlines():
+    for line in git(
+        "config", "--file", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"
+    ).splitlines():
         _, _, value = line.partition(" ")
         if value:
             submodules.add((REPO_ROOT / value).resolve())
     for directory, dirs, files in os.walk(REPO_ROOT, followlinks=False):
         base = Path(directory)
         dirs[:] = [
-            name for name in dirs
+            name
+            for name in dirs
             if name not in SKIP_DIRS
             and not (base / name).is_symlink()
             and not (
@@ -195,7 +240,8 @@ def substitute(values: dict[str, str], *, dry_run: bool) -> tuple[list[str], lis
         # occur in JSON strings. Escape their contents rather than inserting raw quotes.
         escaped = (
             {key: json.dumps(value, ensure_ascii=False)[1:-1] for key, value in values.items()}
-            if path.suffix.lower() in {".toml", ".ipynb"} else values
+            if path.suffix.lower() in {".toml", ".ipynb"}
+            else values
         )
         replaced = PLACEHOLDER_RE.sub(
             lambda m, mapping=escaped: mapping.get(m.group(1), m.group(0)), original
@@ -208,7 +254,9 @@ def substitute(values: dict[str, str], *, dry_run: bool) -> tuple[list[str], lis
             elif path.suffix.lower() == ".ipynb":
                 json.loads(replaced)
             pending.append((path, replaced))
-        leftovers += [f"{relative}: {{{{{m.group(1)}}}}}" for m in PLACEHOLDER_RE.finditer(replaced)]
+        leftovers += [
+            f"{relative}: {{{{{m.group(1)}}}}}" for m in PLACEHOLDER_RE.finditer(replaced)
+        ]
     if not dry_run and not leftovers:
         for path, replaced in pending:
             # Preserve LF: CRLF Slurm scripts fail under bash on the cluster.
@@ -225,7 +273,7 @@ def next_steps(project: str, values: dict[str, str]) -> str:
 {"=" * 74}
 
 Nothing was installed, committed, pushed, or deleted. Run these yourself, in order.
-Windows PowerShell — ONE COMMAND PER LINE, `&&` is a parser error there.
+Use one command per line in Windows PowerShell 5.1.
 
   1. Confirm repository folder, work and sibling paper names in README.md.
      Keep _template until verification. No paper folder or files were created.
@@ -243,14 +291,16 @@ Windows PowerShell — ONE COMMAND PER LINE, `&&` is a parser error there.
   4. Check it runs.
      python -B -m src.utils.dev run --locked --extra dev python -m pytest -q
      python -B -m src.utils.dev run --locked --extra dev python -m ruff check .
+     python -B -m src.utils.dev run --locked --extra dev python -m ruff format --check src scripts tests _template
      python -B -m src.utils.dev run --locked --extra dev python -m scripts.experiment0
+     python -B -m src.utils.dev run --locked --extra dev python -m scripts.experiment0 --verify
      python -B -m src.utils.dev run --locked --extra dev python -m src.utils.run_notebooks
 
   5. Make it yours
 
      README.md          replace everything ABOVE the last chapter. Keep that chapter.
-     docs/VSC.md        fill storage/runtime, resources, quotas and publication TODOs.
-     scripts/slurm/job.slurm    the same TODOs.
+     docs/VSC.md        record site settings, resource measurements and validation criteria.
+     scripts/slurm/job.slurm    set resource and module directives for Leuven.
      config/experiment0/        VSC validation configs; replace example.yaml.
      src/visualize/style.py     define this project's shared plotting style.
      notebooks/experiment0/example_analysis.ipynb   replace the synthetic reporting example.
@@ -261,8 +311,7 @@ Windows PowerShell — ONE COMMAND PER LINE, `&&` is a parser error there.
      Review git status. Stage only reviewed source, lock and safe summaries.
      git commit -m "Initialise {project} from the repository template"
 
-docs/TEMPLATE.md is a starting point, not a contract. Deviate where the work needs it — but
-deliberately, and say so. Generic rule changes belong at the template source.
+Use docs/TEMPLATE.md as a starting point. Explain project-specific decisions in project docs.
 """
 
 
@@ -272,30 +321,37 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("project", help="the project name, e.g. CreditICL")
     parser.add_argument(
-        "--description", default=None,
+        "--description",
+        default=None,
         help="one sentence: what the project is and what question it answers. Lands in "
-             "README.md and pyproject.toml.",
+        "README.md and pyproject.toml.",
     )
-    parser.add_argument("--repo-name", help="storage identifier and VSC checkout (default: project)")
+    parser.add_argument(
+        "--repo-name", help="storage identifier and VSC checkout (default: project)"
+    )
     parser.add_argument("--paper-name", help="sibling paper folder")
     parser.add_argument("--package-name", help="distribution name (imports stay under src)")
     parser.add_argument("--work-name", help="local workspace (default: current folder name)")
     parser.add_argument("--author", default=DEFAULT_AUTHOR)
     parser.add_argument("--email", default=DEFAULT_EMAIL)
-    parser.add_argument("--repo-url", default=None,
-                        help="default: this checkout's `origin`, else "
-                             f"https://github.com/{GITHUB_OWNER}/<project>")
+    parser.add_argument(
+        "--repo-url",
+        default=None,
+        help=f"default: this checkout's `origin`, else https://github.com/{GITHUB_OWNER}/<project>",
+    )
     parser.add_argument("--dry-run", action="store_true", help="report, write nothing")
     args = parser.parse_args(argv)
 
     if not TEMPLATE_DOC.is_file():
-        raise SystemExit(f"{TEMPLATE_DOC} is missing — it is the governing document.")
+        raise SystemExit(f"Missing project setup guide at {TEMPLATE_DOC}.")
     metadata = REPO_ROOT / "pyproject.toml"
     if metadata.exists() and not PLACEHOLDER_RE.search(metadata.read_text("utf-8")):
         raise SystemExit("Already initialized. Use a fresh template copy.")
     values = derive(args.project, args)
-    print(f"{'DRY RUN — nothing will be written' if args.dry_run else 'initialising'} "
-          f"in {REPO_ROOT}\n")
+    print(
+        f"{'DRY RUN — nothing will be written' if args.dry_run else 'initialising'} "
+        f"in {REPO_ROOT}\n"
+    )
     for key, value in values.items():
         print(f"  {key:<18} {value}")
 

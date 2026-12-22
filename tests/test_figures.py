@@ -55,10 +55,14 @@ def test_the_folder_is_cleared_before_anything_is_drawn(isolated_output, fig) ->
     assert not (first.folder / "01_old.pdf").exists()
 
 
-@pytest.mark.parametrize("a_name,b_name", [
-    ("nb_a", "nb_b"), ("experiment1/report", "experiment2/report"),
-    ("experiment0/0a/report", "experiment0/0b/report"),
-])
+@pytest.mark.parametrize(
+    "a_name,b_name",
+    [
+        ("nb_a", "nb_b"),
+        ("experiment1/report", "experiment2/report"),
+        ("experiment0/0a/report", "experiment0/0b/report"),
+    ],
+)
 def test_clearing_touches_only_this_notebook(isolated_output, fig, a_name, b_name) -> None:
     """A notebook deletes ITS OWN figures — never another notebook's."""
     a = figures.FigureSaver(a_name)
@@ -153,12 +157,12 @@ def test_clear_returns_how_many_files_went(isolated_output, fig) -> None:
     assert figures.clear("never_existed") == 0
 
 
-def test_private_pdf_and_modified_figure_survive(isolated_output,fig):
+def test_private_pdf_and_modified_figure_survive(isolated_output, fig):
     save = figures.FigureSaver("owner")
-    path = save(fig,"generated")
+    path = save(fig, "generated")
     private = path.parent / "private.pdf"
     private.write_bytes(b"personal")
     path.write_bytes(b"annotated")
-    with pytest.raises(ValueError,match="Changed"):
+    with pytest.raises(ValueError, match="Changed"):
         figures.clear("owner")
-    assert path.read_bytes()==b"annotated" and private.read_bytes()==b"personal"
+    assert path.read_bytes() == b"annotated" and private.read_bytes() == b"personal"

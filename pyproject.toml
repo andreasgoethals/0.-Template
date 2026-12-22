@@ -68,7 +68,7 @@ ignore = [
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers --import-mode=importlib"
 # Upstream snapshots and generated assets are not this project's tests.
 norecursedirs = ["tfm-library", "vsc-library", "dm-library", "output", "data", ".venv", "venv", "notebooks"]
 markers = [

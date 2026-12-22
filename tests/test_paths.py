@@ -79,10 +79,21 @@ def test_relative_override_uses_repo_not_cwd(monkeypatch, tmp_path):
     assert paths.staging_root() == paths.REPO_ROOT / "storage"
 
 
-@pytest.mark.parametrize("name", [
-    "../escape", "experiment0/../report", r"nested\name", "/absolute", "C:/absolute",
-    "experiment0//report", "experiment0/./report", "", ".", "..",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../escape",
+        "experiment0/../report",
+        r"nested\name",
+        "/absolute",
+        "C:/absolute",
+        "experiment0//report",
+        "experiment0/./report",
+        "",
+        ".",
+        "..",
+    ],
+)
 def test_figure_folder_cannot_escape(name):
     with pytest.raises(ValueError):
         paths.figures_dir(name)
@@ -198,7 +209,9 @@ def test_relative_project_root_is_rejected_on_vsc(isolated_output, monkeypatch):
 
 
 @pytest.mark.parametrize("filesystem", ["lustre", "gpfs"])
-def test_durable_choice_is_explicit_and_execution_does_not_redirect_it(tmp_path, monkeypatch, filesystem):
+def test_durable_choice_is_explicit_and_execution_does_not_redirect_it(
+    tmp_path, monkeypatch, filesystem
+):
     monkeypatch.setenv("VSC_DATA", str(tmp_path / "data"))
     durable = tmp_path / filesystem / "allocation"
     other = tmp_path / ("gpfs" if filesystem == "lustre" else "lustre") / "allocation"
@@ -246,7 +259,7 @@ def test_cluster_execution_requires_absolute_override(isolated_output, monkeypat
         paths.execution_root()
 
 
-def test_site_aliases_resolve_before_project_paths(tmp_path,monkeypatch):
+def test_site_aliases_resolve_before_project_paths(tmp_path, monkeypatch):
     import os
     import subprocess
 
@@ -254,21 +267,23 @@ def test_site_aliases_resolve_before_project_paths(tmp_path,monkeypatch):
     target.mkdir()
     alias = tmp_path / "site"
     if os.name == "nt":
-        subprocess.run(["cmd","/c","mklink","/J",str(alias),str(target)],check=True,capture_output=True)
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(alias), str(target)], check=True, capture_output=True
+        )
     else:
-        alias.symlink_to(target,target_is_directory=True)
+        alias.symlink_to(target, target_is_directory=True)
     try:
-        monkeypatch.setenv("VSC_DATA",str(alias/"data"))
-        monkeypatch.setenv("VSC_SCRATCH",str(alias/"scratch"))
-        assert paths.outputs_dir() == target/"data"/paths.PROJECT_NAME/"output"
-        assert paths.scratch_root() == target/"scratch"
+        monkeypatch.setenv("VSC_DATA", str(alias / "data"))
+        monkeypatch.setenv("VSC_SCRATCH", str(alias / "scratch"))
+        assert paths.outputs_dir() == target / "data" / paths.PROJECT_NAME / "output"
+        assert paths.scratch_root() == target / "scratch"
         monkeypatch.delenv("VSC_DATA")
-        monkeypatch.setenv("PROJECT_WORK_DIR",str(alias/"work"))
+        monkeypatch.setenv("PROJECT_WORK_DIR", str(alias / "work"))
         with pytest.raises(ValueError):
             paths.work_dir(claim=True)
-        assert not (target/"work").exists()
+        assert not (target / "work").exists()
     finally:
-        if os.name=="nt":
+        if os.name == "nt":
             alias.rmdir()
         else:
             alias.unlink()

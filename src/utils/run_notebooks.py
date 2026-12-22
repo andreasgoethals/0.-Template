@@ -5,22 +5,13 @@
     python -m src.utils.run_notebooks --summaries-only    rebuild the two .md files only
 
     output/<experiment>/figures/<notebook>/*.pdf  written by the notebooks themselves
-    output/CAPTIONS.md                ONE file, all notebooks, relative-path order
-    output/All_Results.md             every notebook's printed summary, alphabetical
+    output/CAPTIONS.md                captions in notebook and figure order
+    output/All_Results.md             final summaries in notebook order
 
-SEPARATE PROCESSES, NOT THREADS: matplotlib's figure registry is global, so two notebooks in
-one interpreter would capture each other's figures — silently, giving plausible figures
-attributed to the wrong notebook.
-
-A FLATTENED SCRIPT, NOT A JUPYTER KERNEL: nothing extra to install, identical on the cluster,
-and a traceback points at a line number instead of a cell index. This lightweight runner rejects
-magics except `%matplotlib inline`; notebooks needing them require a Jupyter kernel runner.
-
-THE RUNNER DOES NOT SAVE FIGURES; each notebook does, through `FigureSaver`, so an interactive
-*Run All* produces exactly the same PDFs. The runner adds parallelism and the two documents.
-
-NOTEBOOKS ARE DISCOVERED, NOT LISTED, alphabetically — which is also the order in both summary
-documents. A hard-coded list silently stops covering a notebook someone added.
+Each notebook runs as a Python script in its own process to isolate Matplotlib state.
+Only `%matplotlib inline` is supported. Use a Jupyter kernel for other magics.
+Each notebook saves its own figures through FigureSaver in both execution modes.
+Discover notebooks by relative path so new reports appear in both summaries.
 """
 
 from __future__ import annotations
@@ -46,8 +37,7 @@ from src.utils.paths import (
     outputs_dir,
 )
 
-#: Per-notebook wall-clock limit. A notebook summarises a finished computation; one needing
-#: longer is doing work that belongs in a script.
+# Long computations belong in experiment scripts. Bound reporting time per notebook.
 DEFAULT_TIMEOUT = 1800
 
 #: Retained to rebuild reports and preserve unaffected notebooks during partial reruns.
@@ -71,11 +61,13 @@ def discover(names: tuple[str, ...] | None = None) -> tuple[str, ...]:
             figures_dir(name)  # Validate before constructing input or output paths.
         return tuple(dict.fromkeys(names))
     root = notebooks_dir()
-    names = tuple(sorted(
-        p.relative_to(root).with_suffix("").as_posix()
-        for p in root.rglob("*.ipynb")
-        if not any(part.startswith(".") for part in p.relative_to(root).parts)
-    ))
+    names = tuple(
+        sorted(
+            p.relative_to(root).with_suffix("").as_posix()
+            for p in root.rglob("*.ipynb")
+            if not any(part.startswith(".") for part in p.relative_to(root).parts)
+        )
+    )
     for name in names:
         figures_dir(name)
     return names
@@ -102,8 +94,11 @@ def _build_script(nb_path: Path, text_path: Path) -> str:
     """Flatten a notebook's code cells into one script under the capture prelude."""
     nb = json.loads(nb_path.read_text(encoding="utf-8"))
     parts = [_prelude(), "\nwith _redirect(_TEXT):\n"]
-    code_cells = [c for c in nb.get("cells", []) if c.get("cell_type") == "code"
-                  and "".join(c.get("source", [])).strip()]
+    code_cells = [
+        c
+        for c in nb.get("cells", [])
+        if c.get("cell_type") == "code" and "".join(c.get("source", [])).strip()
+    ]
     if not code_cells:
         raise ValueError("Notebook has no code cells; there is no summary to capture.")
     for i, cell in enumerate(code_cells, start=1):
@@ -140,21 +135,33 @@ def run_one(name: str, timeout: int = DEFAULT_TIMEOUT, threads: int = 1) -> Note
         write_text(failure_path, f"{nb_path} not found")
         return NotebookResult(name, False, 0.0, 0, f"{nb_path} not found")
 
-    # The generated script goes to the system temp dir, NOT into the figure folder: the
-    # notebook clears that folder as its first act, and on Windows a directory cannot be
-    # modified while it holds the script currently being executed from it.
+    # Keep the running script outside the figure directory so the notebook can refresh its PDFs.
     try:
         with tempfile.TemporaryDirectory(prefix="notebook_") as directory:
             tmp = Path(directory) / "run.py"
             script = f"import sys\nsys.path.insert(0, {str(REPO_ROOT)!r})\n"
             tmp.write_text(script + _build_script(nb_path, text_path), encoding="utf-8")
             proc = subprocess.run(
-                [sys.executable, str(tmp)], cwd=str(REPO_ROOT),
-                capture_output=True, text=True, timeout=timeout, check=False,
-                env={**os.environ, **{key: str(threads) for key in (
-                    "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
-                    "BLIS_NUM_THREADS", "NUMEXPR_NUM_THREADS",
-                )}, "OMP_MAX_ACTIVE_LEVELS": "1"},
+                [sys.executable, str(tmp)],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+                env={
+                    **os.environ,
+                    **{
+                        key: str(threads)
+                        for key in (
+                            "OMP_NUM_THREADS",
+                            "OPENBLAS_NUM_THREADS",
+                            "MKL_NUM_THREADS",
+                            "BLIS_NUM_THREADS",
+                            "NUMEXPR_NUM_THREADS",
+                        )
+                    },
+                    "OMP_MAX_ACTIVE_LEVELS": "1",
+                },
             )
     except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
         write_text(failure_path, str(exc))
@@ -184,26 +191,16 @@ def _captured_text(name: str) -> str:
 
 
 def write_captions(notebooks: tuple[str, ...]) -> Path:
-    """ONE CAPTIONS.md for the project, grouped per notebook, in notebook order.
-
-    Built from each `_figures.json`, so it regenerates from disk after an interactive run. A
-    figure with no caption gets a loud placeholder rather than being skipped — a gap should be
-    visible in the document meant to contain it.
-    """
+    """Collect captions from the saved figure manifests and flag missing entries."""
     from src.visualize.figures import read_manifest
 
     lines = [
         "# Figure captions",
         "",
-        "Generated by `python -m src.utils.run_notebooks`. Grouped by notebook, figures in",
-        "the order that notebook drew them. Caption text is passed to",
-        "`FigureSaver.save(..., caption=...)` in the notebook — edits here are overwritten.",
+        "Captions follow the drawing order within each notebook. Edit the `caption` argument",
+        "in the notebook and rerun `python -m src.utils.run_notebooks` to refresh this file.",
         "",
-        "These are the paper's captions: paste one straight under its figure. Pure description",
-        "— what is plotted, on what axes, from how much data. No interpretation.",
-        "",
-        "Figures are PDFs, drawn at the width they will occupy on an A4 page; never rescale one",
-        "in the document, because that rescales its text with it.",
+        "Use each PDF at its intended print width to preserve label size.",
         "",
     ]
     for name in sorted(notebooks):
@@ -227,21 +224,12 @@ def write_captions(notebooks: tuple[str, ...]) -> Path:
 
 
 def write_all_results(notebooks: tuple[str, ...]) -> Path:
-    """Every notebook's printed summary, concatenated. The shape is fixed:
-
-    one block per notebook, **sorted alphabetically by relative notebook path**; each block is that
-    notebook's printed summary **verbatim**, not a rewrite; and that summary follows the
-    notebook's own section order, so the file and the notebook read the same way round.
-
-    Verbatim matters: the moment this file paraphrases, the two disagree and the notebook wins —
-    but this file is the one anybody actually reads.
-    """
+    """Keep the original section order in each report and sort reports by notebook path."""
     names = tuple(sorted(notebooks))
     lines = [
         "# All results",
         "",
-        "Every notebook's printed summary, verbatim, one block per relative notebook path in alphabetical",
-        "order. Each block follows that notebook's own section order.",
+        "Each section contains the final printed report from one notebook, sorted by path.",
         "Generated by `python -m src.utils.run_notebooks`.",
         "",
     ]
@@ -336,13 +324,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--only", nargs="+", metavar="ID",
-                        help="paths relative to notebooks/, without .ipynb (use /)")
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        metavar="ID",
+        help="paths relative to notebooks/, without .ipynb (use /)",
+    )
     parser.add_argument("--workers", type=int, default=None, help="optional lower concurrency")
     parser.add_argument("--threads", type=int, default=1, help="numerical threads per notebook")
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds per notebook")
-    parser.add_argument("--summaries-only", action="store_true",
-                        help="rebuild both documents from disk, run nothing")
+    parser.add_argument(
+        "--summaries-only",
+        action="store_true",
+        help="rebuild both documents from disk, run nothing",
+    )
     args = parser.parse_args(argv)
 
     names = discover(tuple(args.only) if args.only else None)

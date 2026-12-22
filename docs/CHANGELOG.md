@@ -2,11 +2,13 @@
 
 ## 22-12-2026
 
-- Separate external uv work from protected inputs and results. Add native experiment-0 batches, migration and collection checks, verified cleanup and fresh-kernel reporting. Consolidate deployment guidance in VSC.md.
+- Preserve figures if example inputs fail validation. Retry briefly blocked Windows file replacements and keep the previous receipt on failure.
+- Clarify initialization, experiment 0, queue limits and Tier-1 access. Count Slurm tasks across billing accounts, reject overlapping arrays and standardize Python formatting.
+- Separate local uv work from protected assets. Add experiment 0 batches, collection checks, reviewed cleanup and fresh-kernel reporting.
 
 ## 03-11-2026
 
-- Support project-selected Lustre/GPFS durable storage with separate execution roots; document staging, migration acceptance, permissions and rollback without automatic data moves.
+- Support project-selected Lustre/GPFS durable storage with separate execution roots and explicit staging.
 
 ## 30-10-2026
 

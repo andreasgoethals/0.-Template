@@ -1,4 +1,4 @@
-# Explicitly synthetic. This recipe reproduces the original notebook's RNG sequence.
+# Synthetic score distributions. Variant order determines the seeded draw sequence.
 version: synthetic-v1
 seed: 20260811
 draws: 2000

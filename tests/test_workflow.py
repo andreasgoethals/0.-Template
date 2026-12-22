@@ -93,6 +93,7 @@ def test_claim_and_routing(tmp_path, monkeypatch):
 
 def test_git_exceptions_and_tracked_files(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
+
     def git(*args):
         return subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, text=True)
 
@@ -138,18 +139,18 @@ def test_cleanup_stale_review_and_evidence(isolated_output):
     assert paths.all_results_path().exists() and paths.captions_path().exists()
 
 
-def test_foreign_work_is_not_cleanup_storage(isolated_output,monkeypatch):
+def test_foreign_work_is_not_cleanup_storage(isolated_output, monkeypatch):
     parent = isolated_output / "other"
     parent.mkdir()
     (parent / ".project-root").write_text(str(isolated_output / "foreign"))
-    monkeypatch.setenv(paths.PROJECT_ENV_VARS[0],str(parent))
-    with pytest.raises(ValueError,match="another checkout"):
+    monkeypatch.setenv(paths.PROJECT_ENV_VARS[0], str(parent))
+    with pytest.raises(ValueError, match="another checkout"):
         clean_run.review(paths.results_dir().parent)
 
 
-def test_duplicate_yaml_keys(tmp_path,monkeypatch):
-    path=tmp_path/"test.yaml"
+def test_duplicate_yaml_keys(tmp_path, monkeypatch):
+    path = tmp_path / "test.yaml"
     path.write_text("draws: 9\ndraws: 3\n")
-    monkeypatch.setattr(config,"config_path",lambda name:path)
-    with pytest.raises(ValueError,match="Duplicate"):
+    monkeypatch.setattr(config, "config_path", lambda name: path)
+    with pytest.raises(ValueError, match="Duplicate"):
         config.load_config()

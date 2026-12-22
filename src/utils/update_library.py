@@ -53,8 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--update", action="store_true", help="fetch and move the working tree")
     parser.add_argument("--commit", action="store_true", help="record the new pin (needs --update)")
-    parser.add_argument("--library", default="vsc-library",
-                        choices=["vsc-library", "tfm-library", "dm-library"])
+    parser.add_argument(
+        "--library", default="vsc-library", choices=["vsc-library", "tfm-library", "dm-library"]
+    )
     args = parser.parse_args(argv)
     global SUBMODULE
     SUBMODULE = args.library
@@ -81,8 +82,11 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError("Publish pending submodule registrations first")
         if git("diff", "--cached", "--", SUBMODULE):
             raise RuntimeError("Preserve the already-staged submodule pin")
-        result = subprocess.run(["git", "-C", str(REPO_ROOT / SUBMODULE),
-                                 "status", "--porcelain"], capture_output=True, text=True)
+        result = subprocess.run(
+            ["git", "-C", str(REPO_ROOT / SUBMODULE), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+        )
         if result.returncode or result.stdout.strip():
             raise RuntimeError("Initialize the submodule and preserve its local changes first")
 

@@ -109,13 +109,18 @@ def publish(root, cfg, index, scores, *, source=None):
         claim.unlink()
 
 
-def verify(root, cfg):
+def _check_file_set(root, cfg):
     """A complete, quiescent version has exactly the planned files and no conflicts."""
     paths.reject_links(root)
     if not root.is_dir() or {p.name for p in root.iterdir()} != {filename(i) for i in batches(cfg)}:
         raise ValueError(
             "Incomplete or unexpected results. Run python -m scripts.experiment0 or inspect stale claims."
         )
+
+
+def verify(root, cfg):
+    """Validate every batch and return a portable inventory of file digests."""
+    _check_file_set(root, cfg)
     hashes = {}
     for i in batches(cfg):
         path = root / filename(i)
@@ -126,7 +131,7 @@ def verify(root, cfg):
 
 def load(cfg, root=None):
     root = root or directory(cfg)
-    verify(root, cfg)
+    _check_file_set(root, cfg)
     matrix = np.concatenate([read_batch(root / filename(i), cfg, i) for i in batches(cfg)], axis=1)
     return {row[0]: matrix[k] for k, row in enumerate(cfg["variants"])}
 

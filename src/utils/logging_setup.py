@@ -29,8 +29,11 @@ _DATEFMT = "%d-%m-%Y %H:%M:%S"
 
 
 def setup(
-    level: str = "INFO", *, experiment: str | None = None,
-    run_id: str | None = None, to_file: bool = True,
+    level: str = "INFO",
+    *,
+    experiment: str | None = None,
+    run_id: str | None = None,
+    to_file: bool = True,
 ) -> Path | None:
     """Configure the root logger once. Returns the log file path, or None.
 

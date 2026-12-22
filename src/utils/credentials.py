@@ -1,4 +1,5 @@
 """Retrieve only the named credential at the point of use."""
+
 import os
 import re
 

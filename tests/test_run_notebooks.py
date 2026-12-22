@@ -23,8 +23,13 @@ def make_notebook(path, cells: list[str]) -> None:
         json.dumps(
             {
                 "cells": [
-                    {"cell_type": "code", "source": [c], "metadata": {}, "outputs": [],
-                     "execution_count": None}
+                    {
+                        "cell_type": "code",
+                        "source": [c],
+                        "metadata": {},
+                        "outputs": [],
+                        "execution_count": None,
+                    }
                     for c in cells
                 ],
                 "metadata": {},
@@ -66,14 +71,23 @@ def test_only_inline_magic_is_ignored(tmp_path) -> None:
 def test_markdown_cells_are_skipped(tmp_path) -> None:
     nb = tmp_path / "nb.ipynb"
     nb.write_text(
-        json.dumps({
-            "cells": [
-                {"cell_type": "markdown", "source": ["# a heading"]},
-                {"cell_type": "code", "source": ["print('code')"], "outputs": [],
-                 "execution_count": None, "metadata": {}},
-            ],
-            "metadata": {}, "nbformat": 4, "nbformat_minor": 5,
-        }),
+        json.dumps(
+            {
+                "cells": [
+                    {"cell_type": "markdown", "source": ["# a heading"]},
+                    {
+                        "cell_type": "code",
+                        "source": ["print('code')"],
+                        "outputs": [],
+                        "execution_count": None,
+                        "metadata": {},
+                    },
+                ],
+                "metadata": {},
+                "nbformat": 4,
+                "nbformat_minor": 5,
+            }
+        ),
         encoding="utf-8",
     )
     script = rn._build_script(nb, tmp_path / "out.txt")

@@ -1,6 +1,5 @@
-"""Independent old-format fixture, exact scientific comparisons and recovery."""
+"""Check numerical identity, integrity, collection and recovery of experiment 0."""
 
-import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 
@@ -8,95 +7,75 @@ import numpy as np
 import pytest
 
 from scripts.experiment0 import run
-from src.utils import migrate_example, paths, results
+from src.utils import paths, results
 from src.utils.config import load_config
 
 
-def historical(root, cfg):
-    """Use the original notebook's exact RNG calls, independently of the new writer."""
-    rng = np.random.default_rng(20260811)
-    arrays = [
-        rng.normal(0.72, 0.05, 2000),
-        rng.normal(0.76, 0.04, 2000),
-        rng.normal(0.69, 0.07, 2000),
-    ]
-    root.mkdir()
-    files = []
-    for i, arr in enumerate(arrays):
-        for start in range(0, len(arr), 100):
-            path = root / f"v{i}-{start}.npy"
-            np.save(path, arr[start : start + 100], allow_pickle=False)
-            files.append([path.name, hashlib.sha256(path.read_bytes()).hexdigest()])
-    info = dict(config=cfg, numpy=np.__version__, format="synthetic-chunks-v1", files=files)
-    (root / "inventory.json").write_text(json.dumps(info), encoding="utf-8")
-    return arrays
-
-
-def test_native_migration_and_collection(tmp_path, isolated_output):
+def test_results_and_collection(tmp_path, isolated_output):
     cfg = load_config()
-    legacy, staging, local = (tmp_path / n for n in ("legacy", "converted", "local"))
-    original = historical(legacy, cfg)
-    before = {p: p.read_bytes() for p in legacy.iterdir()}
-    assert migrate_example.convert(legacy, staging, cfg) == 2 and not staging.exists()
-    converted = migrate_example.convert(legacy, staging, cfg, apply=True)
-    native = run(cfg)
-    assert results.directory(cfg).is_relative_to(paths.project_root())
-    assert native == converted == run(cfg)
-    assert before == {p: p.read_bytes() for p in legacy.iterdir()}
-    for root in (legacy, staging):
-        print(root.name, len(list(root.iterdir())), sum(p.stat().st_size for p in root.iterdir()))
-    results.collect(results.directory(cfg), native, cfg, local)
+    source = results.directory(cfg)
+    assert source.is_relative_to(paths.project_root())
+    inventory = run(cfg)
+    assert inventory == run(cfg)
+    local = tmp_path / "local"
+    results.collect(source, inventory, cfg, local)
     loaded = results.load(cfg, local)
+
+    # Reference draws are independent of the loader, batching and storage implementation.
+    rng = np.random.default_rng(20260811)
     assert list(loaded) == ["variant A", "variant B", "variant C"]
-    for i, values in enumerate(loaded.values()):
-        assert values.shape == original[i].shape and values.dtype == original[i].dtype
-        assert values.tobytes() == original[i].tobytes()
-    for name in native:
-        assert (local / name).read_bytes() == (staging / name).read_bytes()
+    params = [(0.72, 0.05), (0.76, 0.04), (0.69, 0.07)]
+    for values, (mean, std) in zip(loaded.values(), params, strict=True):
+        expected = rng.normal(mean, std, 2000)
+        assert values.shape == expected.shape and values.dtype == expected.dtype
+        assert values.tobytes() == expected.tobytes()
+    for name in inventory:
+        assert (local / name).read_bytes() == (source / name).read_bytes()
     with pytest.raises(ValueError, match="inventory"):
-        results.collect(staging, {}, cfg, local)
+        results.collect(source, {}, cfg, local)
     first = local / results.filename(0)
     first.write_bytes(b"independent")
     with pytest.raises(ValueError, match="Conflicting"):
-        results.collect(staging, native, cfg, local)
+        results.collect(source, inventory, cfg, local)
     assert first.read_bytes() == b"independent"
 
 
 @pytest.mark.parametrize(
-    "defect", ["missing", "duplicate", "truncated", "damaged", "extra", "version", "order"]
+    "defect", ["missing", "extra", "truncated", "swapped", "numpy", "sha256", "scores"]
 )
-def test_damage_refused_before_writing(tmp_path, defect):
+def test_damage_refused_before_collection(tmp_path, defect):
     cfg = load_config()
-    source = tmp_path / "old"
-    target = tmp_path / "stage"
-    historical(source, cfg)
-    path = source / "inventory.json"
-    info = json.loads(path.read_text())
+    source = tmp_path / "source"
+    target = tmp_path / "local"
+    inventory = run(cfg, root=source)
+    path = source / results.filename(1)
     if defect == "missing":
-        (source / "v0-0.npy").unlink()
-    if defect == "duplicate":
-        info["files"][1] = info["files"][0]
-    if defect == "truncated":
-        (source / "v0-0.npy").write_bytes(b"")
-    if defect == "damaged":
-        info["files"][0][1] = "wrong"
-    if defect == "extra":
+        path.unlink()
+    elif defect == "extra":
         (source / "unaccounted").touch()
-    if defect == "version":
-        info["numpy"] = "unverified"
-    if defect == "order":
-        info["files"].reverse()
-    path.write_text(json.dumps(info))
+    elif defect == "truncated":
+        path.write_bytes(b"")
+    elif defect == "swapped":
+        path.write_bytes((source / results.filename(0)).read_bytes())
+    else:
+        with np.load(path, allow_pickle=False) as archive:
+            scores = archive["scores"]
+            info = json.loads(archive["manifest"].item())
+        if defect == "scores":
+            scores[0, 0] += 1
+        else:
+            info[defect] = "changed"
+        np.savez_compressed(path, manifest=results.canonical(info), scores=scores)
     with pytest.raises(ValueError):
-        migrate_example.convert(source, target, cfg, apply=True)
+        results.load(cfg, source)
+    with pytest.raises(ValueError):
+        results.collect(source, inventory, cfg, target)
     assert not target.exists()
 
 
-def test_interrupted_conversion(tmp_path, monkeypatch):
+def test_interrupted_run(tmp_path, monkeypatch):
     cfg = load_config()
-    source = tmp_path / "old"
-    target = tmp_path / "stage"
-    historical(source, cfg)
+    target = tmp_path / "results"
     publish = results.publish
 
     def interrupt(root, cfg, index, data):
@@ -107,14 +86,12 @@ def test_interrupted_conversion(tmp_path, monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(results, "publish", interrupt)
         with pytest.raises(InterruptedError):
-            migrate_example.convert(source, target, cfg, apply=True)
+            run(cfg, root=target)
     with pytest.raises(ValueError, match="Incomplete"):
         results.load(cfg, target)
     first = target / results.filename(0)
     stamp = first.stat().st_mtime_ns
-    assert migrate_example.convert(source, target, cfg, apply=True) == run(
-        cfg, root=tmp_path / "native"
-    )
+    assert run(cfg, root=target) == run(cfg, root=tmp_path / "reference")
     assert first.stat().st_mtime_ns == stamp
 
 

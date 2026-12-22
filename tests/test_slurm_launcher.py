@@ -18,9 +18,13 @@ def launcher(tmp_path):
         pytest.skip("Bash is needed to exercise the Slurm shell example")
 
     def shell_path(path):
-        return subprocess.check_output(
-            [bash, "-c", 'cygpath -u "$1"', "path", str(path)], text=True
-        ).strip() if os.name == "nt" else str(path)
+        return (
+            subprocess.check_output(
+                [bash, "-c", 'cygpath -u "$1"', "path", str(path)], text=True
+            ).strip()
+            if os.name == "nt"
+            else str(path)
+        )
 
     source = Path(__file__).resolve().parents[1] / "scripts/slurm/job.slurm"
     script = tmp_path / "job.slurm"
@@ -35,26 +39,46 @@ def launcher(tmp_path):
         folder.mkdir(parents=True, exist_ok=True)
     runtime.touch()
     commands = {
-        "module": 'exit 0',
+        "module": "exit 0",
         "git": 'if [ "$1" = rev-parse ]; then printf "revision\\n"; fi',
         "srun": 'exec "$@"',
         "apptainer": 'printf "%s\\n" "$@" >> "$CALL_LOG"\n'
-                     '[ "$APPTAINERENV_PYTHONNOUSERSITE" = 1 ] || exit 99\n'
-                     'case " $* " in *" -c "*) exit 0;; *) exit 7;; esac',
+        '[ "$APPTAINERENV_PYTHONNOUSERSITE" = 1 ] || exit 99\n'
+        'case " $* " in *" -c "*) exit 0;; *) exit 7;; esac',
     }
     for name, body in commands.items():
         path = fakebin / name
         path.write_text("#!/bin/sh\n" + body + "\n", encoding="utf-8", newline="\n")
         path.chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("VSC_", "SLURM_", "APPTAINERENV_"))}
-    env.update(VSC_DATA=shell_path(data), VSC_SCRATCH=shell_path(scratch), SLURM_JOB_ID="123",
-               SLURM_CPUS_PER_TASK="2", CALL_LOG=shell_path(tmp_path / "calls"),
-               FAKE_BIN=shell_path(fakebin))
+    env = {
+        k: v for k, v in os.environ.items() if not k.startswith(("VSC_", "SLURM_", "APPTAINERENV_"))
+    }
+    env.update(
+        VSC_DATA=shell_path(data),
+        VSC_SCRATCH=shell_path(scratch),
+        SLURM_JOB_ID="123",
+        SLURM_CPUS_PER_TASK="2",
+        CALL_LOG=shell_path(tmp_path / "calls"),
+        FAKE_BIN=shell_path(fakebin),
+    )
 
     def run(image):
-        return subprocess.run([bash, shell_path(script), shell_path(repo), shell_path(project),
-                               shell_path(image), "revision", "-m", "example"],
-                              env=env, capture_output=True, text=True, timeout=15)
+        return subprocess.run(
+            [
+                bash,
+                shell_path(script),
+                shell_path(repo),
+                shell_path(project),
+                shell_path(image),
+                "revision",
+                "-m",
+                "example",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
 
     return run, runtime, scratch, tmp_path / "calls"
 

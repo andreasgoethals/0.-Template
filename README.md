@@ -2,17 +2,24 @@
 
 {{DESCRIPTION}}
 
-Repository and VSC storage name **{{REPO_NAME}}** · distribution `{{PACKAGE_NAME}}` (imports via `src`).
-Local work folder **{{WORK_NAME}}** · sibling manuscript **{{PAPER_NAME}}**.
+| Project setting | Name |
+|---|---|
+| Repository and VSC asset directory | `{{REPO_NAME}}` |
+| Python distribution | `{{PACKAGE_NAME}}` (import from `src`) |
+| External work directory | `{{WORK_NAME}}` |
+| Sibling manuscript directory | `{{PAPER_NAME}}` |
 
-Start with [initialization](./_template/README.md) in a fresh copy. After initialization,
-follow [local setup and experiment 0](docs/TEMPLATE.md#local-development).
-Fill in this project's purpose, setup and experiment commands here.
-For template setup or adoption, see [the guide](https://github.com/andreasgoethals/0.-Template/blob/main/_template/README.md);
-for project cluster operations, see [`docs/VSC.md`](docs/VSC.md).
+## Getting started
+
+In a fresh template copy, follow [initialization and local setup](docs/TEMPLATE.md#local-development).
+In an initialized checkout, use the committed lockfile and start at [running the checks](docs/TEMPLATE.md#lock-and-run).
+
+Experiment 0 generates artificial scores, checks the saved batches and builds an analysis notebook's
+figures, captions and results summary. It needs no research data or model weights. See the
+[worked example](docs/TEMPLATE.md#experiment-0) for expected outputs and the
+[VSC guide](docs/VSC.md) for cluster validation, queue limits and Tier-1 access.
 
 ## Based on the repository template
 
 Based on [andreasgoethals/0.-Template](https://github.com/andreasgoethals/0.-Template).
-[`docs/TEMPLATE.md`](docs/TEMPLATE.md) describes the starting layout and utilities.
-Keep this short section at the end of the project's own README.
+[Project conventions](docs/TEMPLATE.md) describe the directory structure and shared utilities.
