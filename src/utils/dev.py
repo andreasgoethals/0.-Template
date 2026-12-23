@@ -8,7 +8,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from src.utils import paths
+from src.utils import paths, workspaces
 
 # Project-owned paths only. Authentication settings (including HF_HOME) stay with the user.
 WORK_PATHS = {
@@ -51,10 +51,32 @@ OVERRIDES = {
 }
 
 
+def _agent_scratch(work: Path, configured: str) -> Path:
+    """Keep the caller's managed run isolated, including through a nested uv invocation."""
+    scratch = Path(configured)
+    if scratch.is_relative_to(work):
+        relative = scratch.relative_to(work)
+        parts = relative.parts
+        if (
+            len(parts) == 4
+            and parts[0] == "agents"
+            and parts[1] in paths.AGENTS
+            and parts[2].startswith("run-")
+            and parts[3] == "scratch"
+            and paths.checked_child(work, relative.as_posix()).is_dir()
+            and workspaces.registered_owner(work) == paths.REPO_ROOT
+        ):
+            return scratch
+    raise ValueError("PROJECT_RUN_DIR must point to an existing run for this checkout.")
+
+
 def locations():
     """Inspect routes without creating work, caches or a virtual environment."""
     work = paths.work_dir()
     routes = {key: paths.checked_child(work, name) for key, name in WORK_PATHS.items()}
+    if run := os.environ.get("PROJECT_RUN_DIR"):
+        scratch = _agent_scratch(work, run)
+        routes.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), scratch))
     routes["UV_CACHE_DIR"] = paths.uv_cache_dir(work)
     routes["PROJECT_WORK_DIR"] = work
     return routes
@@ -63,6 +85,8 @@ def locations():
 def environment():
     routes = locations()
     work = paths.work_dir(claim=True)
+    if work != routes["PROJECT_WORK_DIR"]:
+        raise ValueError("Checkout registration changed during setup. Inspect paths again.")
     env = os.environ.copy()
     for key in (
         "VIRTUAL_ENV",

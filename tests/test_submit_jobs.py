@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,7 +19,8 @@ def scheduler(monkeypatch):
         return subprocess.CompletedProcess(args, 0, f"{100 + len(calls)};wice\n", "")
 
     monkeypatch.setattr(sj.subprocess, "run", run)
-    monkeypatch.setattr(sj.time, "sleep", sleeps.append)
+    # Observe scheduler waits only. Windows receipt replacement can retry independently.
+    monkeypatch.setattr(sj, "time", SimpleNamespace(sleep=sleeps.append))
     monkeypatch.setattr(sj, "queue_count", lambda scope: 0)
     return calls, sleeps
 

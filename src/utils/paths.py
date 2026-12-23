@@ -7,15 +7,22 @@ Sofia requires a separate site layout. Filesystem suitability and quotas need cl
 from __future__ import annotations
 
 import os
+import shutil
 import stat
+import subprocess
+import sys
 import tempfile
-import time
+from contextlib import contextmanager
 from pathlib import Path
+
+from src.utils import workspaces
+from src.utils.workspaces import reject_links as reject_links
 
 PROJECT_NAME = "{{REPO_NAME}}"
 WORK_NAME = "{{WORK_NAME}}"
 PAPER_NAME = "{{PAPER_NAME}}"
 REPO_ROOT = Path(__file__).resolve().parents[2]
+AGENTS = frozenset({"codex", "claude", "gemini", "other"})
 PROJECT_ENV_VARS = ("{{PROJECT_UPPER}}_PROJECT_ROOT", "VSC_PROJECT_ROOT")
 EXECUTION_ENV_VARS = ("{{PROJECT_UPPER}}_EXECUTION_ROOT", "VSC_EXECUTION_ROOT")
 # Accept existing configuration without silently moving a project's assets.
@@ -141,69 +148,21 @@ def _contained(root: Path, *parts: str) -> Path:
     return folder
 
 
-def reject_links(path: Path) -> None:
-    for item in (path, *path.parents):
-        if os.path.lexists(item) and (
-            item.is_symlink()
-            or getattr(item.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-        ):
-            raise ValueError(f"Refusing linked path: {item}")
-
-
 def checked_child(root: Path, *parts: str) -> Path:
-    child = _contained(root, *parts)
+    # Do not compare two non-strict resolve() snapshots of a tree being created.
+    # Windows can add a device prefix to only one when a missing parent appears.
+    for part in parts:
+        _relative_parts(part)
+    child = root.joinpath(*parts)
     reject_links(child)
     return child
 
 
 def work_dir(*, claim: bool = False) -> Path:
-    """A local checkout owns one disjoint tree. Share the project-uv marker protocol."""
+    """One project registration, with independent environments for further checkouts."""
     if on_vsc():
         raise ValueError("Use VSC scratch and the PROJECT SIF on VSC.")
-    name = "Template" if WORK_NAME.startswith("{") else WORK_NAME
-    root = Path(
-        os.environ.get("PROJECT_WORK_DIR", Path.home() / "Project Work" / name)
-    ).expanduser()
-    if (
-        not root.is_absolute()
-        or ".." in root.parts
-        or root.is_relative_to(REPO_ROOT)
-        or REPO_ROOT.is_relative_to(root)
-        or root == Path.home() / "Project Work"
-        or any(p.casefold() == "_shared" for p in root.parts)
-    ):
-        raise ValueError("Choose an absolute, separate project work directory.")
-    marker = checked_child(root, ".project-root")
-    if any(
-        (p / ".git").exists()
-        or (
-            (p / ".project-root").exists()
-            and Path((p / ".project-root").read_text("utf-8").strip()) != REPO_ROOT
-        )
-        for p in root.parents
-    ):
-        raise ValueError("Do not nest work inside another project.")
-    # Check the marker after listing in case a simultaneous claim created the first entry.
-    if root.exists() and any(root.iterdir()) and not marker.exists():
-        raise ValueError("Refusing to claim nonempty unmanaged work directory.")
-    if claim and not marker.exists():
-        root.mkdir(parents=True, exist_ok=True)
-        try:
-            with marker.open("x", encoding="utf-8") as handle:
-                handle.write(str(REPO_ROOT) + "\n")
-        except FileExistsError:
-            pass  # Another invocation won the exclusive create. Verify its claim below.
-    if marker.exists():
-        reject_links(marker)
-        # A concurrent first use can briefly see the marker before its writer closes it.
-        for _ in range(10):
-            owner = marker.read_text("utf-8").strip()
-            if owner:
-                break
-            time.sleep(0.01)
-        if not owner or Path(owner) != REPO_ROOT:
-            raise ValueError("Work directory belongs to another checkout. Set PROJECT_WORK_DIR.")
-    return root
+    return workspaces.for_checkout(REPO_ROOT, WORK_NAME, claim=claim)
 
 
 def uv_cache_dir(work: Path) -> Path:
@@ -216,7 +175,8 @@ def uv_cache_dir(work: Path) -> Path:
     if any(cache.is_relative_to(p) or p.is_relative_to(cache) for p in (work, REPO_ROOT)):
         raise ValueError("UV_CACHE_DIR must be separate from the checkout and project work.")
     if any(
-        (p / ".git").exists() or (p / ".project-root").exists() for p in (cache, *cache.parents)
+        (p / ".git").exists() or (p / ".project-root").exists()
+        for p in (cache, *workspaces.ancestors(cache))
     ):
         raise ValueError("Keep UV_CACHE_DIR outside repositories and project work folders.")
     return cache
@@ -224,14 +184,93 @@ def uv_cache_dir(work: Path) -> Path:
 
 def new_workspace(agent: str | None = None) -> Path:
     """Allocate a private directory even for simultaneous runs of the same agent."""
-    if agent is not None and agent not in {"codex", "claude", "other"}:
+    if agent is not None and agent not in AGENTS:
         raise ValueError("Unknown agent")
     if on_vsc():
         root = workspace_dir("runs")
     else:
         root = checked_child(work_dir(claim=True), "agents/" + agent if agent else "scratch")
     root.mkdir(exist_ok=True, parents=True)
-    return Path(tempfile.mkdtemp(dir=root))
+    reject_links(root)
+    return Path(tempfile.mkdtemp(prefix="run-", dir=root))
+
+
+def _check_disposable(root: Path) -> None:
+    reject_links(root)
+    for entry in root.iterdir():
+        reject_links(entry)
+        info = entry.lstat()
+        if entry.name.casefold() in {
+            ".git",
+            ".project-root",
+            ".venv",
+            "pyvenv.cfg",
+            "recovery",
+            "backups",
+            "checkouts",
+        }:
+            raise ValueError(f"Protected workspace entry: {entry}")
+        if stat.S_ISDIR(info.st_mode):
+            _check_disposable(entry)
+        elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"Shared or special workspace entry: {entry}")
+
+
+def _finish_workspace(session, scratch, identity, owner, failed):
+    """Clean one physical run only. A failed task may explicitly separate its evidence."""
+    reject_links(scratch)
+    if not os.path.samestat(identity[0], session.stat()) or not os.path.samestat(
+        identity[1], scratch.stat()
+    ):
+        raise ValueError("Workspace was replaced")
+    if owner is not None and (
+        on_vsc()
+        or work_dir() != owner
+        or workspaces.registered_owner(owner) != REPO_ROOT
+        or not session.is_relative_to(owner)
+    ):
+        raise ValueError("Workspace owner changed")
+    recovery = session / "recovery"
+    extra = set(session.iterdir()) - {scratch}
+    if extra:
+        if extra != {recovery}:
+            raise ValueError("Unexpected content beside scratch")
+        reject_links(recovery)
+        if not recovery.is_dir() or not any(recovery.iterdir()):
+            raise ValueError("Incomplete recovery directory")
+    if failed and not extra and any(scratch.iterdir()):
+        print(f"Retained failed run: {scratch}", file=sys.stderr)
+        return
+    _check_disposable(scratch)
+    shutil.rmtree(scratch)
+    if extra:
+        print(f"Retained recovery: {recovery}", file=sys.stderr)
+    else:
+        session.rmdir()
+
+
+@contextmanager
+def temporary_workspace(agent: str | None = None):
+    """Yield private scratch. Close all children before leaving this block.
+
+    On failure keep nonempty scratch unless the caller has selected the evidence
+    to retain in the sibling recovery directory. Protected contents always defer cleanup.
+    """
+    session = new_workspace(agent)
+    reject_links(session)
+    owner = None if on_vsc() else work_dir()
+    scratch = session / "scratch"
+    scratch.mkdir()
+    identity = session.stat(), scratch.stat()
+    failed = True
+    try:
+        yield scratch
+        failed = False
+    finally:
+        try:
+            _finish_workspace(session, scratch, identity, owner, failed)
+        except (OSError, ValueError, RecursionError, subprocess.SubprocessError) as error:
+            print(f"Cleanup deferred for {session}: {error}", file=sys.stderr)
 
 
 def models_dir(*parts: str) -> Path:

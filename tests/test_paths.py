@@ -299,3 +299,38 @@ def test_site_aliases_resolve_before_project_paths(tmp_path, monkeypatch):
             alias.rmdir()
         else:
             alias.unlink()
+
+
+def test_temporary_workspace_isolation(tmp_path, monkeypatch, workstation):
+    monkeypatch.setenv("PROJECT_WORK_DIR", str(tmp_path / "work"))
+    with paths.temporary_workspace("gemini") as first:
+        (first / "file").touch()
+        with paths.temporary_workspace("gemini") as second:
+            (second / "nested").mkdir()
+            (second / "nested" / "test").touch()
+        assert not second.exists()
+        assert (first / "file").exists()
+    assert not first.exists()
+
+
+def test_preserve_failure_and_hardlinks(tmp_path, monkeypatch, workstation):
+    monkeypatch.setenv("PROJECT_WORK_DIR", str(tmp_path / "work"))
+    with pytest.raises(RuntimeError), paths.temporary_workspace("codex") as failed:
+        (failed / "evidence").touch()
+        raise RuntimeError("diagnostic")
+    with paths.temporary_workspace("claude") as other:
+        (other / "shared").hardlink_to(failed / "evidence")
+    assert (other / "shared").exists()
+    assert (failed / "evidence").exists()
+
+
+def test_preserve_replaced_or_protected_run(tmp_path, monkeypatch, workstation):
+    monkeypatch.setenv("PROJECT_WORK_DIR", str(tmp_path / "work"))
+    with paths.temporary_workspace() as run:
+        run.rename(tmp_path / "previous")
+        run.mkdir()
+        (run / "foreign").touch()
+    assert (run / "foreign").exists()
+    with paths.temporary_workspace("other") as protected:
+        (protected / "recovery").mkdir()
+    assert (protected / "recovery").exists()

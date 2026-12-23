@@ -66,6 +66,7 @@ SKIP_DIRS = frozenset(
         ".git",
         ".agents",
         ".claude",
+        ".gemini",
         ".codex",
         ".cursor",
         "docs",

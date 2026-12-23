@@ -26,6 +26,22 @@ def _headless_matplotlib() -> None:
 
 
 @pytest.fixture
+def workstation(tmp_path, monkeypatch):
+    """Keep simulated owners separate from the real workstation and enclosing test run."""
+    from src.utils import paths
+
+    repo = tmp_path / "source"
+    repo.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(paths, "REPO_ROOT", repo)
+    monkeypatch.setattr(paths, "WORK_NAME", "Study")
+    monkeypatch.delenv("PROJECT_RUN_DIR", raising=False)
+    monkeypatch.delenv("PROJECT_WORK_DIR", raising=False)
+    monkeypatch.delenv("UV_CACHE_DIR", raising=False)
+    return tmp_path / "Project Work"
+
+
+@pytest.fixture
 def git_scratch(tmp_path):
     """Make only the disposable Git fixtures removable by pytest on Windows."""
     yield tmp_path

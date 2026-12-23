@@ -13,11 +13,9 @@ from src.utils import dev, paths
 
 
 @pytest.fixture
-def study(tmp_path, monkeypatch):
-    # Keep the actual checkout identity for the owner marker enclosing pytest's temporary tree.
+def study(tmp_path, workstation, monkeypatch):
     root = tmp_path / "Study with spaces"
     monkeypatch.setenv("PROJECT_WORK_DIR", str(root))
-    monkeypatch.delenv("UV_CACHE_DIR", raising=False)
     return root
 
 

@@ -57,7 +57,7 @@ def test_config_uses_explicit_name_and_project_fields(monkeypatch, tmp_path):
         config.load_config()
 
 
-def test_default_and_foreign_paths(monkeypatch, tmp_path):
+def test_default_and_foreign_paths(monkeypatch, tmp_path, workstation):
     monkeypatch.delenv("PROJECT_WORK_DIR", raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(paths, "WORK_NAME", "Study [1]")
@@ -117,7 +117,7 @@ def test_local_checks_use_lock_and_stop_on_failure(tmp_path, monkeypatch, initia
     assert calls == [["pytest", "-q"]]
 
 
-def test_claim_and_routing(tmp_path, monkeypatch):
+def test_claim_and_routing(tmp_path, monkeypatch, workstation):
     root = tmp_path / "Development & tests [1]"
     monkeypatch.setenv("PROJECT_WORK_DIR", str(root))
     env = dev.environment()
@@ -168,6 +168,9 @@ def test_git_exceptions_and_tracked_files(git_scratch, monkeypatch):
         "docs/any-file.yaml",
         "AGENTS.md",
         "CLAUDE.md",
+        "GEMINI.md",
+        "gemini.md",
+        ".gemini/settings.json",
         "agents.md",
         "claude.md",
         "TEMPLATE.md",

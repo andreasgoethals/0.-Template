@@ -56,16 +56,24 @@ python -B -m src.utils.dev paths
 
 | Location | Purpose |
 |---|---|
-| `~/Project Work/<work name>/` | One checkout's external workspace. Defaults to the checkout name at initialization. |
+| `~/Project Work/<work name>/` | One folder per project. The main checkout owns this workspace. The name is fixed at initialization. |
+| `checkouts/<id>/` inside the project folder | One independent workspace per additional checkout or Git worktree. |
 | `.venv/` inside that workspace | Created on demand by `sync`, `run` or `check`. Packages are copied from the cache. |
 | `cache/`, `temp/` and `tests/` inside the workspace | Tool caches, temporary files and coverage data. |
 | `models/` inside the workspace | Replaceable model downloads. Hugging Face authentication stays under the user's control. |
 | `~/Project Work/_Shared/Package Cache/uv` | Shared download and build cache. Each project keeps its own environment and lock. |
 
-To choose different paths, set `PROJECT_WORK_DIR` for the checkout or `UV_CACHE_DIR` for the
-shared cache in the launching shell. Use separate absolute physical paths outside repositories
-and synchronized folders. The launcher checks the workspace owner in `.project-root`. Use a
-different workspace for a second checkout, including a Git worktree.
+Run the first lock or sync from the main checkout to register its absolute path in
+`.project-root`. A linked Git worktree, a second clone with the same local `origin` URL,
+or a disposable source copy inside the registered project gets a stable ID from its
+absolute path. Run `paths` in that checkout to verify the nested location. Each checkout
+has its own marker, environment, tool caches, model downloads and scratch. Only the uv
+package cache is shared. Never copy a marker or create a second top-level work folder.
+
+Set `UV_CACHE_DIR` to change the package cache. For a custom location outside `Project Work`,
+set `PROJECT_WORK_DIR` consistently from first use. A checkout-specific override must match
+its computed location. Use separate absolute physical paths outside repositories and
+synchronized folders. Stop on a missing parent registration, conflicting owner or link.
 
 Create the initial dependency lock once for a new study. Inspect `uv.lock` and keep it in Git.
 
@@ -100,10 +108,21 @@ stop these operations. For an intentional dependency change, edit `pyproject.tom
 `python -B -m src.utils.dev lock --upgrade-package NAME`. Review the diff, rerun the checks
 and verify affected research outputs before accepting a new lock.
 
+Use `from src.utils import paths` and `with paths.temporary_workspace("other") as scratch:`
+for a fresh directory per task. Put disposable files inside `scratch`. Point child processes'
+working directory and temporary paths there and wait for them to exit. Verify durable
+outputs outside the run before returning. Set `PROJECT_RUN_DIR` to that scratch path for child
+launcher calls so they keep their temporary files in the same run. Success removes
+that run's disposable files.
+If a task fails, nonempty scratch is retained and its path is printed. To retain only
+selected diagnostics, prepare and verify them first, then rename their directory to
+`scratch.parent / "recovery"` before raising the failure. Unexpected contents, protected
+files or changed ownership defer cleanup. Review retained work before removing it.
+
 Each run has a separate pytest temporary root. Leave `--basetemp` unset so pytest cannot
 clear another session's files. Successful fixtures are discarded. On failure,
 inspect the retained path printed in the terminal. Keep evidence until the failure is understood.
-Shared package and tool caches persist. Use `--` before the executable to pass application flags
+Package and checkout-specific tool caches persist. Use `--` before the executable to pass application flags
 that overlap with launcher options.
 
 Use the external Python interpreter and the same Jupyter kernel in your editor. Processes

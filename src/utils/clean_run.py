@@ -20,7 +20,8 @@ import json
 import os
 from pathlib import Path
 
-from src.utils.paths import REPO_ROOT, outputs_dir, processed_dir, reject_links, results_dir
+from src.utils import paths, workspaces
+from src.utils.paths import outputs_dir, processed_dir, reject_links, results_dir
 
 # Preserve tracked directory markers so a fresh clone retains its layout.
 KEEP = frozenset({".gitkeep", ".gitignore"})
@@ -61,16 +62,21 @@ def inventory(root: Path) -> list[Path]:
     if root not in allowed:
         raise ValueError(f"Not a cleanup target: {root}")
     reject_links(root)
-    if root == REPO_ROOT or REPO_ROOT.is_relative_to(root):
+    if root == paths.REPO_ROOT or paths.REPO_ROOT.is_relative_to(root):
         raise ValueError("Refusing to clean a repository")
     for parent in root.parents:
-        if parent == REPO_ROOT:
+        if parent == paths.REPO_ROOT:
             break
-        marker = parent / ".project-root"
-        if (parent / ".git").exists() or (
-            marker.exists() and Path(marker.read_text("utf-8").strip()) != REPO_ROOT
-        ):
+        if os.path.lexists(parent / ".git"):
             raise ValueError("Refusing to clean inside another checkout or work directory")
+        if os.path.lexists(parent / ".project-root"):
+            # The verified checkout registration is the boundary. Its project may
+            # have a different main owner above it, including during local site tests.
+            if workspaces.registered_owner(parent) != paths.REPO_ROOT or parent != (
+                workspaces.for_checkout(paths.REPO_ROOT, paths.WORK_NAME, claim=False)
+            ):
+                raise ValueError("Refusing to clean inside another checkout or work directory")
+            break
     entries = []
     if root.exists() and not root.is_dir():
         raise ValueError(f"Cleanup target is not a directory: {root}")
@@ -104,7 +110,9 @@ def review(root: Path) -> str:
         if path.is_file() and path.name not in KEEP:
             with path.open("rb") as stream:
                 records.append((str(path), hashlib.file_digest(stream, "sha256").hexdigest()))
-    return hashlib.sha256(json.dumps([str(REPO_ROOT), str(root), records]).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps([str(paths.REPO_ROOT), str(root), records]).encode()
+    ).hexdigest()
 
 
 def wipe(root: Path, *, approved: str = "") -> int:

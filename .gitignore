@@ -2,6 +2,7 @@
 /docs/
 /.agents/
 /.claude/
+/.gemini/
 /.codex/
 /.cursor/
 /.github/copilot-instructions.md
@@ -14,6 +15,7 @@ CLAUDE.md
 claude.md
 CLAUDE.local.md
 GEMINI.md
+gemini.md
 TEMPLATE.md
 template.md
 VSC.md

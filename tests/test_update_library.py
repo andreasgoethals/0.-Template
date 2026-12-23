@@ -1,5 +1,6 @@
 """Real local Git fixtures verify pin isolation; no remote network is used."""
 
+import os
 import subprocess
 
 import pytest
@@ -16,13 +17,14 @@ def git(root, *args):
 
 @pytest.fixture
 def library_pair(git_scratch, monkeypatch):
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "2")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "always")
-    # The pack path can exceed MAX_PATH in a nested Windows test workspace.
-    # Limit the override to Git subprocesses in this disposable fixture.
-    monkeypatch.setenv("GIT_CONFIG_KEY_1", "core.longpaths")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_1", "true")
+    # Append to the caller's Git settings. Restoring an empty inherited value
+    # can remove it on Windows and break later Git subprocesses in this suite.
+    start = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    settings = [("protocol.file.allow", "always"), ("core.longpaths", "true")]
+    for index, (key, value) in enumerate(settings, start):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(start + len(settings)))
     upstream = git_scratch / "upstream"
     parent = git_scratch / "consumer"
     for root in (upstream, parent):
