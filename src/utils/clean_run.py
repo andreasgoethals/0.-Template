@@ -4,8 +4,8 @@
     python -m src.utils.clean_run --clean --approve HASH  remove a reviewed set
     python -m src.utils.clean_run --processed             also preview processed inputs
 
-Clears disposable output across experiments on both tiers. Retained results, submission
-receipts and workspaces are protected. Scratch needs a separate publication/ownership check.
+Clears disposable output locally or on Leuven DATA and PROJECT. Retained results, submission
+receipts and workspaces are protected. Never use this tool to retire Sofia run directories.
 
 `--processed` opts into rebuilding the preprocessing cache, which can be expensive.
 Listing is default because accidental deletion can lose a run. Raw inputs, weights, runtimes,

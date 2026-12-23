@@ -15,6 +15,9 @@ the project needs. No folder naming or experiment numbering is required.
 - [`paths`](../src/utils/paths.py) resolves inputs and output locations without relying on the
   current working directory. `results_dir()`, `logs_dir()` and `manifests_dir()` accept an
   optional `experiment=` grouping. A flat project can omit it.
+  The default layout supports local work and Leuven. An explicit `SLURM_CLUSTER_NAME=sofia`
+  stops storage resolution. Shells without scheduler variables can look local. Always configure
+  separate paths for [Sofia jobs](README.md#optional-cluster-use).
 
 ## Numeric results
 
@@ -34,6 +37,9 @@ input and configuration identifiers and the code revision needed to interpret th
 | `read_batch(root, index, *, count, metadata)` | Return a checked array with its recorded dtype and shape. |
 | `verify(root, *, count, metadata)` | Require the complete set with no extra files. Return a mapping from filename to SHA-256 digest. |
 | `collect(source, destination, expected, *, metadata)` | Compare with a separately saved inventory, check local conflicts, copy missing batches and verify the destination. |
+
+`collect` works on accessible numeric batch directories. For Sofia results, complete the
+[Globus return to Leuven](README.md#optional-cluster-use) and verify the entire run first.
 
 Keep only batches in the version directory. Size each batch so the array, compressed bytes
 and verification copy fit in memory. Keep the NumPy version consistent when reading the data.

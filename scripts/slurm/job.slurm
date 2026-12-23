@@ -1,5 +1,5 @@
 #!/bin/bash -l
-# Fill resource directives for the selected workload and submit from the checkout.
+# Leuven Tier-2 only. Fill resource directives and submit from the DATA checkout.
 # Arguments: DATA_CHECKOUT SHARED_PROJECT_ROOT PROJECT_RUNTIME EXPECTED_COMMIT PYTHON_ARGS...
 # Runtime: a versioned PROJECT SIF; dependencies stay inside it to respect file-count quotas.
 #SBATCH --job-name={{PACKAGE_NAME}}
@@ -17,6 +17,12 @@
 #SBATCH --error=output/logs/%x_%A_%a_error.log
 #SBATCH --open-mode=append
 set -euo pipefail
+
+cluster=${SLURM_CLUSTER_NAME:-}
+if [[ "${cluster,,}" == sofia ]]; then
+    echo "This launcher requires Leuven storage. Use a project-specific launcher on Sofia." >&2
+    exit 2
+fi
 
 [[ $# -ge 5 ]] || { echo "Usage: job.slurm CHECKOUT PROJECT_ROOT IMAGE.sif COMMIT PYTHON_ARGS..." >&2; exit 2; }
 for path in "$1" "$2" "$3"; do

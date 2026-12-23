@@ -1,4 +1,4 @@
-"""Preview a JSON list of sbatch argument lists. Use --submit to send a reviewed plan.
+"""Preview Leuven Tier-2 sbatch argument lists from JSON. Use --submit to send a reviewed plan.
 
 Count all user jobs sharing a submission ceiling, independently of billing and job QoS.
 Run one submitter per plan. Receipts preserve accepted IDs across restarts.

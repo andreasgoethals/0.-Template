@@ -30,9 +30,21 @@ def test_off_cluster_everything_collapses_into_the_repo(monkeypatch) -> None:
     assert paths.checkpoints_dir() == paths.REPO_ROOT / "checkpoints"
 
 
-def test_on_cluster_output_splits_across_two_tiers(tmp_path, monkeypatch) -> None:
-    """The one rule that matters on VSC: `output/results/` is on project storage, the rest
-    of `output/` is on the backed-up 75 GiB tier."""
+@pytest.mark.parametrize("with_data", [False, True])
+def test_sofia_refuses_local_and_leuven_storage(tmp_path, monkeypatch, with_data):
+    monkeypatch.setenv("SLURM_CLUSTER_NAME", "Sofia")
+    if with_data:
+        monkeypatch.setenv("VSC_DATA", str(tmp_path / "data"))
+        monkeypatch.setenv("VSC_PROJECT_ROOT", str(tmp_path / "project"))
+    for resolve in (paths.data_root, paths.raw_dir, paths.results_dir, paths.logs_dir):
+        with pytest.raises(ValueError, match="Sofia"):
+            resolve()
+    assert not list(tmp_path.iterdir())
+
+
+def test_leuven_output_splits_across_data_and_project(tmp_path, monkeypatch) -> None:
+    """Keep retained results on Leuven PROJECT and compact reports on Leuven DATA."""
+    monkeypatch.setenv("SLURM_CLUSTER_NAME", "wice")
     monkeypatch.setenv("VSC_DATA", str(tmp_path / "data"))
     monkeypatch.setenv(paths.STAGING_ENV_VARS[0], str(tmp_path / "staging"))
 

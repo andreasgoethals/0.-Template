@@ -1,7 +1,7 @@
-"""Repo-relative locally; DATA checkout, persistent PROJECT assets, disposable SCRATCH on VSC.
+"""Resolve local paths and Leuven's DATA checkout, PROJECT assets and disposable SCRATCH.
 
 Configure a shared PROJECT root; the project name is appended. No large-asset fallback to DATA.
-Filesystem suitability and quotas need cluster validation.
+Sofia requires a separate site layout. Filesystem suitability and quotas need cluster validation.
 """
 
 from __future__ import annotations
@@ -23,6 +23,9 @@ STAGING_ENV_VARS = ("{{PROJECT_UPPER}}_STAGING_ROOT", "VSC_STAGING_ROOT")
 
 
 def on_vsc() -> bool:
+    """Detect Leuven's DATA layout. Sofia jobs must never fall back to local paths."""
+    if os.environ.get("SLURM_CLUSTER_NAME", "").casefold() == "sofia":
+        raise ValueError("Sofia requires a project-specific launcher and explicit scratch paths.")
     return bool(os.environ.get("VSC_DATA"))
 
 
@@ -104,7 +107,7 @@ def execution_dir(*parts: str) -> Path:
 
 def data_root() -> Path:
     # Site-provided mount aliases may be absent from a clean container.
-    root = _env_path("VSC_DATA")
+    root = _env_path("VSC_DATA") if on_vsc() else None
     return root.resolve() if root else REPO_ROOT
 
 

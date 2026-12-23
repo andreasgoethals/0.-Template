@@ -74,6 +74,7 @@ def isolated_storage_environment(monkeypatch):
         *paths.PROJECT_ENV_VARS,
         *paths.EXECUTION_ENV_VARS,
         *paths.STAGING_ENV_VARS,
+        "SLURM_CLUSTER_NAME",
         "VSC_DATA",
         "VSC_HOME",
         "VSC_SCRATCH",

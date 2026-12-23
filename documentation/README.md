@@ -130,6 +130,22 @@ Choose a flat layout or group related files under matching subdirectories. Study
 numbering and validation steps belong to each project. See the [utility reference](UTILITIES.md)
 for the optional configuration, storage and plotting helpers.
 
+## Optional cluster use
+
+The supplied [Slurm script](../scripts/slurm/job.slurm) and [submitter](../src/utils/submit_jobs.py)
+target Leuven Tier-2. For studies using VSC, Leuven holds the complete, authoritative project.
+Sofia provides temporary compute space and requires a separate launcher and storage layout.
+
+On Sofia, fetch code directly from Git at the published commit with its pinned submodules.
+Build the environment there. Obtain every required input independently from an approved source
+and verify it against the project record. Block the run if any input is unavailable or unverified.
+Never transfer files from Leuven to Sofia.
+
+Use Globus only from **Sofia to Leuven**. Return all artifacts, including checkpoints,
+predictions, logs and manifests from complete or interrupted runs. Verify relative paths, counts,
+sizes and checksums in Leuven. Keep the Sofia originals until recovery from Leuven is verified.
+After initializing the submodule, see “Leuven and Sofia” in `vsc-library/guides/STORAGE.md`.
+
 ## Optional reports
 
 After adding Python notebooks, run the following command to execute them and rebuild the reports.

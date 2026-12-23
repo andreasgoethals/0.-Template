@@ -62,7 +62,7 @@ def launcher(tmp_path):
         FAKE_BIN=shell_path(fakebin),
     )
 
-    def run(image):
+    def run(image, *, cluster="wice"):
         return subprocess.run(
             [
                 bash,
@@ -74,13 +74,20 @@ def launcher(tmp_path):
                 "-m",
                 "example",
             ],
-            env=env,
+            env={**env, "SLURM_CLUSTER_NAME": cluster},
             capture_output=True,
             text=True,
             timeout=15,
         )
 
     return run, runtime, scratch, tmp_path / "calls"
+
+
+def test_sofia_rejected_before_creating_workspace_even_with_leuven_paths(launcher):
+    run, runtime, scratch, calls = launcher
+    result = run(runtime, cluster="sofia")
+    assert result.returncode == 2 and "Sofia" in result.stderr
+    assert not calls.exists() and not list(scratch.iterdir())
 
 
 def test_sif_runs_through_apptainer_and_preserves_failure_workspace(launcher):
