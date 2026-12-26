@@ -111,6 +111,24 @@ def test_figure_folder_cannot_escape(name):
         paths.figures_dir(name)
 
 
+def test_new_report_parent_can_appear_during_validation(tmp_path, monkeypatch):
+    root = tmp_path / "output"
+    monkeypatch.setattr(paths, "outputs_dir", lambda: root)
+    original = type(root).lstat
+
+    def competing_create(path, *args, **kwargs):
+        try:
+            return original(path, *args, **kwargs)
+        except FileNotFoundError:
+            if path == root:
+                root.mkdir()
+            raise
+
+    monkeypatch.setattr(type(root), "lstat", competing_create)
+    assert paths.figures_dir("analysis/report") == root / "analysis/figures/report"
+    assert root.is_dir()
+
+
 def test_figures_dir_is_per_notebook() -> None:
     root = paths.figures_dir()
     assert paths.figures_dir("some_notebook") == root / "some_notebook"
@@ -294,6 +312,9 @@ def test_site_aliases_resolve_before_project_paths(tmp_path, monkeypatch):
         with pytest.raises(ValueError):
             paths.work_dir(claim=True)
         assert not (target / "work").exists()
+        monkeypatch.setattr(paths, "outputs_dir", lambda: tmp_path)
+        with pytest.raises(ValueError, match="linked path"):
+            paths.figures_dir("site/report")
     finally:
         if os.name == "nt":
             alias.rmdir()

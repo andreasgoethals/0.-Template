@@ -19,6 +19,10 @@ WIDTH_FULL = 6.30  # 160 mm — the full A4 text width
 WIDTH_HALF = 3.05  # two side by side, with a ~5 mm gutter
 WIDTH_THIRD = 1.95  # three side by side. Label sparingly at this width.
 
+# One notebook preview, with higher resolution reserved for exported raster content.
+INLINE_DPI = 110
+EXPORT_DPI = 300
+
 #: The A4 text block is 247 mm tall, but a figure taking all of it leaves no room for its caption
 #: and pushes every surrounding paragraph onto another page. Half a page is the practical ceiling,
 #: and `figsize` clamps to it rather than letting a tall panel grid silently overflow.
@@ -51,7 +55,8 @@ _RC = {
     # A4 full text width by default, so a figure saved without thinking about it is already the
     # right size for the page.
     "figure.figsize": figsize(),
-    "figure.dpi": 110,
+    "figure.dpi": INLINE_DPI,
+    "savefig.dpi": EXPORT_DPI,
     # constrained_layout, and NOT savefig.bbox="tight". Tight-bbox crops to the drawn content, so
     # two figures declared at the same width come out at different widths and the paper's font
     # sizes stop matching between them. constrained_layout fits the content INSIDE the declared
@@ -98,3 +103,8 @@ def apply() -> None:
     """Install the style. Call once, at the top of every notebook and plotting script."""
     mpl.rcParams.update(_RC)
     mpl.rcParams.update(_PROJECT_RC)
+    if str(mpl.get_backend()).lower() in {"inline", "module://matplotlib_inline.backend_inline"}:
+        # A local retina or multi-format preference can multiply the size of every cell.
+        from matplotlib_inline.backend_inline import set_matplotlib_formats
+
+        set_matplotlib_formats("png", dpi=INLINE_DPI)

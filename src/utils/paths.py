@@ -313,9 +313,10 @@ def manifests_dir(experiment: str | None = None) -> Path:
 def figures_dir(notebook: str | None = None) -> Path:
     """Mirror the relative notebook parent, then figures/<stem>; flat notebooks also work."""
     if notebook is None:
-        return outputs_dir() / "figures"
+        return checked_child(outputs_dir(), "figures")
     *parents, stem = _relative_parts(notebook)
-    return _contained(outputs_dir(), *parents, "figures", stem)
+    # Another kernel may be creating the shared output parent during first use.
+    return checked_child(outputs_dir(), *parents, "figures", stem)
 
 
 def captions_path() -> Path:

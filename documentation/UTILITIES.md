@@ -49,12 +49,40 @@ files. A new method or input version should use a new directory.
 
 ## Notebook outputs
 
-Call [`style.apply()`](../src/visualize/style.py) before drawing. Use the relative notebook
-path without `.ipynb` for [`FigureSaver`](../src/visualize/figures.py). Validate inputs before
-constructing the saver. By default it clears the notebook's previously recorded, unchanged PDFs.
-Pass a descriptive caption with each figure. Keep the final printed summary in the last code cell.
-
 The [runner](../src/utils/run_notebooks.py) discovers Python notebooks under `notebooks/`.
-Use `--only` with one or more notebook IDs for a partial run, or `--summaries-only` to
-rebuild reports from saved outputs. It supports `%matplotlib inline`. Use a Jupyter kernel
-for notebooks that need other magics. Inspect failed runs before using their reports.
+It runs each one in its own directory with the project's Python interpreter and saves the
+results in that same file. Import shared functions from `src/` and use the project's path
+helpers for inputs and exports. Save editor changes before running. Only run trusted notebooks.
+
+For `notebooks/analysis/report.ipynb`, use `analysis/report` as the notebook ID. After
+validating the inputs, configure the [style](../src/visualize/style.py) and the
+[saver](../src/visualize/figures.py) once in the setup cell.
+
+```python
+%matplotlib inline
+from src.visualize import style
+from src.visualize.figures import FigureSaver
+
+style.apply()
+save = FigureSaver("analysis/report")
+```
+
+Call `_ = save(fig, "name", caption="Describe the axes and conditions.")` in the drawing
+cell. Leave the figure open for inline display. The assignment keeps the local export path
+out of the rendered cell. The saver clears only previously recorded, unchanged PDFs.
+
+| Destination | What to keep |
+|---|---|
+| `notebooks/analysis/report.ipynb` | The original notebook with results and a single readable 110-DPI PNG per plot. Review and commit it for inline display on GitHub. |
+| `output/analysis/figures/report/` | Numbered print PDFs with 300-DPI raster elements, a caption manifest and run records. Keep these out of Git. |
+| `output/All_Results.md` and `output/CAPTIONS.md` | The final printed reports and ordered captions. Review both before committing. |
+
+Never save an executed notebook under `output/` or commit separate figure files. Inspect
+the embedded plots at normal viewing size. Simplify crowded panels and remove duplicate
+displays before increasing resolution. Keep verbose logs and large tables out of cell outputs.
+
+Print the complete summary in the last code cell. Use `--only analysis/report` for a partial
+run or `--summaries-only` to rebuild reports from saved records without running code.
+Automated reports support `%matplotlib inline` and reject other magics and shell commands.
+On failure, the notebook retains its previous contents, which may be stale. Review the
+failure marker and any partial exports, fix the cause and rerun before publication.

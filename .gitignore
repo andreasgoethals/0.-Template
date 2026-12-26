@@ -64,6 +64,15 @@ dist/
 htmlcov/
 .ipynb_checkpoints/
 
+# Keep notebook plots embedded. Standalone exports belong under output/.
+/notebooks/**/*.png
+/notebooks/**/*.pdf
+/notebooks/**/*.svg
+/notebooks/**/*.jpg
+/notebooks/**/*.jpeg
+/notebooks/**/*.tif
+/notebooks/**/*.tiff
+
 # Editor and OS
 /.vscode/*
 !/.vscode/settings.json

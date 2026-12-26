@@ -9,11 +9,12 @@ writes a real figure into the repository.
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 import matplotlib.pyplot as plt
 import pytest
 
-from src.visualize import figures
+from src.visualize import figures, style
 
 
 @pytest.fixture
@@ -28,7 +29,9 @@ def test_a_pdf_and_only_a_pdf_is_written(isolated_output, fig) -> None:
     """PDF only: the paper uses it, and the notebook displays the figure inline instead of
     keeping a second raster copy on disk to go stale."""
     save = figures.FigureSaver("nb")
-    written = save(fig, "first figure", caption="A line from (0,0) to (1,1).")
+    with patch.object(fig, "savefig", wraps=fig.savefig) as export:
+        written = save(fig, "first figure", caption="A line from (0,0) to (1,1).")
+    assert export.call_args.kwargs["dpi"] == style.EXPORT_DPI > style.INLINE_DPI
     assert written.suffix == ".pdf"
     assert written.is_file() and written.stat().st_size > 0
     assert not list(save.folder.glob("*.png"))

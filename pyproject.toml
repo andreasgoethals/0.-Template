@@ -22,8 +22,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Testing/lint tools plus a Jupyter kernel for interactive
-# notebooks/. Nothing here is imported by src/, so a production install stays thin.
+# Tests, lint and the Jupyter kernel used for in-place report execution.
+# The reporting command loads these only when it executes notebooks.
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",

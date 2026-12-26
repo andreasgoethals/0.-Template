@@ -15,10 +15,11 @@ import matplotlib.pyplot as plt
 
 from src.utils.atomic import write_text
 from src.utils.paths import checked_child, figures_dir, reject_links
+from src.visualize.style import EXPORT_DPI
 
 #: Vector already, but heatmaps and scatter clouds inside a PDF rasterise, so it still needs a
 #: print DPI.
-DPI = 300
+DPI = EXPORT_DPI
 
 MANIFEST = "_figures.json"
 

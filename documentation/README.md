@@ -141,7 +141,7 @@ approved inputs, reproduction commands and expected outputs in the README and pu
 | `data/raw/` and `data/processed/` | Authorized local inputs and derived data, excluded from Git |
 | `src/` | Reusable loaders, utilities and plotting code |
 | `scripts/` | Entry points and job launchers, configured by the project |
-| `notebooks/` | Optional analysis notebooks |
+| `notebooks/` | Analysis notebooks, executed in place with reviewed results and inline figures |
 | `output/` | Generated results, reports, figures and logs |
 | `tests/` | Automated tests for the reusable components |
 
@@ -173,9 +173,16 @@ After adding Python notebooks, run the following command to execute them and reb
 python -B -m src.utils.dev run --extra dev python -m src.utils.run_notebooks
 ```
 
-The runner uses a separate Python process per notebook. Each notebook can use `FigureSaver`
-to write PDFs with captions. The last code cell prints the summary. With no notebooks the
-command exits without creating reports. Review and commit the two generated summaries,
-`output/All_Results.md` and `output/CAPTIONS.md`, when suitable for publication. Raw results,
-figures and intermediate files stay out of Git by default. Keep restricted inputs, secrets
-and private notes out of public files and notebook outputs.
+Keep each notebook under `notebooks/` and execute it in place. The runner starts a fresh
+Python kernel in the notebook's own directory and saves successful results into the same
+`.ipynb`. Never create an executed copy under `output/`. An empty project produces no reports.
+
+Use the [shared figure style and saver](UTILITIES.md#notebook-outputs) for readable
+110-DPI PNG previews embedded in the notebook and paper-sized PDFs under `output/`.
+PDF text and lines stay vector where possible, with raster content exported at 300 DPI.
+Print the complete summary in the final code cell.
+
+Review the executed notebooks and both summaries (`output/All_Results.md` and
+`output/CAPTIONS.md`) before committing them. Check that the figures display inline on
+GitHub and that labels are legible. Keep standalone figure files, raw results and intermediate
+files out of Git. Check cell outputs for restricted inputs, secrets, private paths and notes.

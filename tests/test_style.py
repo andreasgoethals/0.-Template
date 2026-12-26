@@ -25,6 +25,8 @@ def test_apply_defaults_to_the_full_a4_width() -> None:
     """So a figure saved without thinking about its size is already right for the page."""
     style.apply()
     assert tuple(mpl.rcParams["figure.figsize"]) == style.figsize()
+    assert mpl.rcParams["figure.dpi"] == style.INLINE_DPI == 110
+    assert mpl.rcParams["savefig.dpi"] == style.EXPORT_DPI == 300
 
 
 def test_apply_sets_what_a4_output_requires() -> None:

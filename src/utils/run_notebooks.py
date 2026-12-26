@@ -8,18 +8,17 @@
     output/CAPTIONS.md                captions in notebook and figure order
     output/All_Results.md             final summaries in notebook order
 
-Each notebook runs as a Python script in its own process to isolate Matplotlib state.
-Only `%matplotlib inline` is supported. Use a Jupyter kernel for other magics.
-Each notebook saves its own figures through FigureSaver in both execution modes.
+Execute each notebook in a fresh Python kernel in its own directory. Save successful
+outputs, including inline PNGs, in the original .ipynb. FigureSaver writes print PDFs
+separately. A failed run leaves the notebook intact and marks its reports incomplete.
 Discover notebooks by relative path so new reports appear in both summaries.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -32,9 +31,11 @@ from src.utils.paths import (
     REPO_ROOT,
     all_results_path,
     captions_path,
+    checked_child,
     figures_dir,
     notebooks_dir,
     outputs_dir,
+    reject_links,
 )
 
 # Long computations belong in experiment scripts. Bound reporting time per notebook.
@@ -78,103 +79,137 @@ def discover(names: tuple[str, ...] | None = None) -> tuple[str, ...]:
 # ---------------------------------------------------------------------------
 
 
-def _prelude() -> str:
-    """Injected above every flattened notebook. `Agg` because a compute node has no display, and
-    stdout is captured so `All_Results.md` can be built without the notebook knowing."""
-    return (
-        "import matplotlib\n"
-        'matplotlib.use("Agg")\n'
-        "import io as _io\n"
-        "from contextlib import redirect_stdout as _redirect\n"
-        "_TEXT = _io.StringIO()\n"
-    )
+def _load_notebook(source: bytes):
+    """Read the report in memory and find its last nonempty code cell."""
+    import nbformat
 
-
-def _build_script(nb_path: Path, text_path: Path) -> str:
-    """Flatten a notebook's code cells into one script under the capture prelude."""
-    nb = json.loads(nb_path.read_text(encoding="utf-8"))
-    parts = [_prelude(), "\nwith _redirect(_TEXT):\n"]
-    code_cells = [
-        c
-        for c in nb.get("cells", [])
-        if c.get("cell_type") == "code" and "".join(c.get("source", [])).strip()
-    ]
-    if not code_cells:
-        raise ValueError("Notebook has no code cells; there is no summary to capture.")
-    for i, cell in enumerate(code_cells, start=1):
-        if cell.get("cell_type") != "code":
+    notebook = nbformat.reads(source.decode("utf-8"), as_version=4)
+    final = None
+    for cell in notebook.cells:
+        if cell.cell_type != "code":
             continue
-        source = "".join(cell.get("source", []))
-        # Inline display is harmless headlessly; other magics may change the computation.
-        source = re.sub(r"^\s*%matplotlib inline\s*$", "", source, flags=re.M)
-        if re.search(r"^\s*[%!]", source, flags=re.M):
-            raise ValueError("IPython magics/shell commands require a Jupyter runner.")
-        if i == len(code_cells):
-            parts.append("    _TEXT.seek(0)\n    _TEXT.truncate(0)\n")
-        body = "\n".join(f"    {line}" for line in source.split("\n"))
-        parts.append(f"\n    # ---- cell {i} ----\n{body}\n")
-    parts.append(
-        "\nfrom pathlib import Path as _Path\n"
-        "from src.utils.atomic import write_text as _write\n"
-        f"_write(_Path({str(text_path)!r}), _TEXT.getvalue())\n"
+        # Empty cells are skipped by the kernel. Never republish their old outputs.
+        cell.outputs = []
+        cell.execution_count = None
+        cell.metadata.pop("execution", None)
+        if not cell.source.strip():
+            continue
+        if re.search(r"^\s*(?!%matplotlib inline\s*$)[%!]", cell.source, flags=re.M):
+            raise ValueError("Only %matplotlib inline is supported in automated reports.")
+        final = cell
+    if final is None:
+        raise ValueError("Notebook has no code cells; there is no summary to capture.")
+    return notebook, final
+
+
+async def _execute(notebook, directory: Path, scratch: Path, timeout: int, threads: int) -> None:
+    """Use the launcher's exact Python, independent of user and notebook kernelspecs."""
+    import zmq
+    from jupyter_client import AsyncKernelManager
+    from jupyter_client.kernelspec import KernelSpecManager
+    from nbclient import NotebookClient
+    from nbclient.exceptions import DeadKernelError
+
+    # An empty search path selects ipykernel's native spec, including its capabilities.
+    manager = AsyncKernelManager(
+        kernel_name="python3",
+        kernel_spec_manager=KernelSpecManager(kernel_dirs=[], ensure_native_kernel=True),
+        connection_file=str(scratch / "connection.json"),
     )
-    return "".join(parts)
+    if manager.has_trait("transport_encryption") and zmq.has("curve"):
+        manager.transport_encryption = "auto"
+    client = NotebookClient(
+        notebook,
+        km=manager,
+        extra_arguments=["--matplotlib=inline"],
+        record_timing=False,
+        force_raise_errors=True,
+        store_widget_state=False,
+        skip_cells_with_tag="",
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(REPO_ROOT), env.get("PYTHONPATH"))))
+    env["IPYTHONDIR"] = str(scratch / "ipython")
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["OMP_MAX_ACTIVE_LEVELS"] = "1"
+    for key in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "BLIS_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+    ):
+        env[key] = str(threads)
+    deadline = asyncio.timeout(timeout)
+    try:
+        async with deadline:
+            await client.async_execute(cwd=str(directory), env=env, cleanup_kc=True)
+    except DeadKernelError as exc:
+        # nbclient can report cancellation of a running cell as a dead kernel.
+        if deadline.expired():
+            raise TimeoutError from exc
+        raise
+    finally:
+        # Startup can time out before nbclient enters its managed execution block.
+        if manager.has_kernel:
+            await manager.shutdown_kernel(now=True)
+
+
+def _execute_in_place(path: Path, timeout: int, threads: int) -> str:
+    """Replace only an unchanged source notebook, after complete, valid execution."""
+    import nbformat
+
+    reject_links(path)
+    if path.stat().st_nlink != 1:
+        raise ValueError("Refusing to overwrite a shared notebook.")
+    original = path.read_bytes()
+    notebook, final = _load_notebook(original)
+    # ZeroMQ needs add_reader on Windows. Set the loop only for this supervisor.
+    loop = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+    with (
+        tempfile.TemporaryDirectory(prefix="notebook-") as directory,
+        asyncio.Runner(loop_factory=loop) as runner,
+    ):
+        runner.run(_execute(notebook, path.parent, Path(directory), timeout, threads))
+    summary = "".join(
+        output.text
+        for output in final.outputs
+        if output.output_type == "stream" and output.name == "stdout"
+    )
+    nbformat.validate(notebook)
+    rendered = nbformat.writes(notebook) + "\n"
+    reject_links(path)
+    if path.stat().st_nlink != 1 or path.read_bytes() != original:
+        raise ValueError("Notebook changed during execution. Review edits before rerunning.")
+    write_text(path, rendered)
+    return summary
 
 
 def run_one(name: str, timeout: int = DEFAULT_TIMEOUT, threads: int = 1) -> NotebookResult:
-    """Execute one notebook in a fresh process; report execution failures."""
-    started = time.time()
-    nb_path = notebooks_dir() / f"{name}.ipynb"
+    """Execute one report without overwriting its last successful notebook on failure."""
+    started = time.monotonic()
     out_dir = figures_dir(name)
     out_dir.mkdir(parents=True, exist_ok=True)
-    text_path = out_dir / STDOUT_FILE
-    failure_path = out_dir / FAILURE_FILE
+    text_path = checked_child(out_dir, STDOUT_FILE)
+    failure_path = checked_child(out_dir, FAILURE_FILE)
     text_path.unlink(missing_ok=True)
     write_text(failure_path, "Run incomplete; no current successful summary.")
-    if not nb_path.is_file():
-        write_text(failure_path, f"{nb_path} not found")
-        return NotebookResult(name, False, 0.0, 0, f"{nb_path} not found")
-
-    # Keep the running script outside the figure directory so the notebook can refresh its PDFs.
     try:
-        with tempfile.TemporaryDirectory(prefix="notebook_") as directory:
-            tmp = Path(directory) / "run.py"
-            script = f"import sys\nsys.path.insert(0, {str(REPO_ROOT)!r})\n"
-            tmp.write_text(script + _build_script(nb_path, text_path), encoding="utf-8")
-            proc = subprocess.run(
-                [sys.executable, str(tmp)],
-                cwd=str(REPO_ROOT),
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                check=False,
-                env={
-                    **os.environ,
-                    **{
-                        key: str(threads)
-                        for key in (
-                            "OMP_NUM_THREADS",
-                            "OPENBLAS_NUM_THREADS",
-                            "MKL_NUM_THREADS",
-                            "BLIS_NUM_THREADS",
-                            "NUMEXPR_NUM_THREADS",
-                        )
-                    },
-                    "OMP_MAX_ACTIVE_LEVELS": "1",
-                },
-            )
-    except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
-        write_text(failure_path, str(exc))
-        return NotebookResult(name, False, time.time() - started, 0, str(exc))
-
+        path = checked_child(notebooks_dir(), f"{name}.ipynb")
+        if not path.is_file():
+            raise FileNotFoundError(f"{path} not found")
+        summary = _execute_in_place(path, timeout, threads)
+        write_text(text_path, summary)
+        failure_path.unlink()
+    except Exception as exc:
+        # Keep cell sources, private inputs and tracebacks out of the public reports.
+        message = "\n".join(str(exc).strip().splitlines()[-12:]) or type(exc).__name__
+        if isinstance(exc, TimeoutError):
+            message = f"Notebook exceeded its {timeout}s timeout."
+        write_text(failure_path, f"Notebook failed ({type(exc).__name__}). Check runner output.")
+        return NotebookResult(name, False, time.monotonic() - started, 0, message)
     n_figs = len(list(out_dir.glob("*.pdf")))
-    if proc.returncode != 0:
-        # Only the tail: a full traceback from twelve notebooks buries the one that matters.
-        tail = "\n".join((proc.stderr or "").strip().splitlines()[-12:])
-        write_text(failure_path, "Notebook failed. Inspect the local runner output.")
-        return NotebookResult(name, False, time.time() - started, n_figs, tail)
-    failure_path.unlink(missing_ok=True)
-    return NotebookResult(name, True, time.time() - started, n_figs)
+    return NotebookResult(name, True, time.monotonic() - started, n_figs)
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +312,7 @@ def run_all(
     workers = worker_count(len(names), max_workers, threads)
 
     results: list[NotebookResult] = []
-    # Threads only supervise subprocesses; matplotlib still runs in a separate process per notebook.
+    # Each supervisor owns one kernel, its working directory and its thread budget.
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(run_one, name, timeout, threads): name for name in names}
         for fut in as_completed(futures):

@@ -158,6 +158,12 @@ def test_git_exceptions_and_tracked_files(git_scratch, monkeypatch):
     for name in (
         "data/raw/test.csv",
         "output/private.md",
+        "output/group/figures/report/01_line.pdf",
+        "output/group/figures/report/01_line.png",
+        "notebooks/group/.ipynb_checkpoints/report-checkpoint.ipynb",
+        "notebooks/group/report.png",
+        "notebooks/report.pdf",
+        "notebooks/group/chart.svg",
         "output/group/results/x.npz",
         "output/group/logs/run.md",
         "checkpoints/test.bin",
@@ -187,6 +193,7 @@ def test_git_exceptions_and_tracked_files(git_scratch, monkeypatch):
     for name in (
         "output/All_Results.md",
         "output/CAPTIONS.md",
+        "notebooks/group/report.ipynb",
         "uv.lock",
         "documentation/README.md",
     ):

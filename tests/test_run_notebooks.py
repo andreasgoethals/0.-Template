@@ -1,44 +1,28 @@
-# Tests for recursive discovery, experiment isolation and partial reruns; report blocks
-# remain verbatim and alphabetical by relative notebook path.
-"""`src/utils/run_notebooks.py` — the runner and the two summary documents.
-
-The end-to-end test executes a real one-cell notebook in a subprocess. It is marked `slow`
-because it is, and it is here anyway: the runner's whole job is that a notebook produces
-the same files whether a person or a script runs it, and only an actual execution shows that.
-"""
+"""Test in-place execution, isolated exports and summaries in notebook order."""
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import io
 import json
+import sys
 
+import nbformat
 import pytest
+from nbclient import NotebookClient
+from nbclient.exceptions import DeadKernelError
+from PIL import Image
 
 from src.utils import run_notebooks as rn
+from src.visualize import style
 
 
 def make_notebook(path, cells: list[str]) -> None:
     """Write a minimal but valid .ipynb."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(
-            {
-                "cells": [
-                    {
-                        "cell_type": "code",
-                        "source": [c],
-                        "metadata": {},
-                        "outputs": [],
-                        "execution_count": None,
-                    }
-                    for c in cells
-                ],
-                "metadata": {},
-                "nbformat": 4,
-                "nbformat_minor": 5,
-            }
-        ),
-        encoding="utf-8",
-    )
+    notebook = nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(c) for c in cells])
+    nbformat.write(notebook, path)
 
 
 def test_discovery_is_alphabetical(tmp_path, monkeypatch) -> None:
@@ -57,41 +41,51 @@ def test_discovery_can_be_overridden_for_a_partial_rerun(tmp_path, monkeypatch) 
     assert rn.discover(("only_this",)) == ("only_this",)
 
 
-def test_only_inline_magic_is_ignored(tmp_path) -> None:
-    """Never silently skip a command that could affect the result."""
-    nb = tmp_path / "nb.ipynb"
-    make_notebook(nb, ["%matplotlib inline\nprint('hello')"])
-    script = rn._build_script(nb, tmp_path / "out.txt")
-    assert "%matplotlib" not in script and "print('hello')" in script
-    make_notebook(nb, ["!ls\nprint('two')"])
-    with pytest.raises(ValueError, match="Jupyter"):
-        rn._build_script(nb, tmp_path / "out.txt")
+def test_inline_magic_is_preserved_and_shell_commands_refused(tmp_path):
+    path = tmp_path / "report.ipynb"
+    make_notebook(path, ["%matplotlib inline\nprint('hello')"])
+    _, final = rn._load_notebook(path.read_bytes())
+    assert final.source == "%matplotlib inline\nprint('hello')"
+    make_notebook(path, ["!ls\nprint('two')"])
+    with pytest.raises(ValueError, match="matplotlib inline"):
+        rn._load_notebook(path.read_bytes())
 
 
-def test_markdown_cells_are_skipped(tmp_path) -> None:
-    nb = tmp_path / "nb.ipynb"
-    nb.write_text(
-        json.dumps(
-            {
-                "cells": [
-                    {"cell_type": "markdown", "source": ["# a heading"]},
-                    {
-                        "cell_type": "code",
-                        "source": ["print('code')"],
-                        "outputs": [],
-                        "execution_count": None,
-                        "metadata": {},
-                    },
-                ],
-                "metadata": {},
-                "nbformat": 4,
-                "nbformat_minor": 5,
-            }
-        ),
-        encoding="utf-8",
-    )
-    script = rn._build_script(nb, tmp_path / "out.txt")
-    assert "a heading" not in script and "print('code')" in script
+@pytest.mark.parametrize("timeout, message", [(0, "exceeded"), (90, "Kernel died")])
+def test_distinguish_deadline_from_kernel_failure(isolated_output, monkeypatch, timeout, message):
+    folder = isolated_output / "notebooks"
+    monkeypatch.setattr(rn, "notebooks_dir", lambda: folder)
+    path = folder / "test.ipynb"
+    make_notebook(path, ["print('report')"])
+    original = path.read_bytes()
+
+    async def interrupted(*args, **kwargs):
+        try:
+            await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            raise DeadKernelError("Kernel died") from None
+        raise DeadKernelError("Kernel died")
+
+    monkeypatch.setattr(NotebookClient, "async_execute", interrupted)
+    result = rn.run_one("test", timeout=timeout)
+    assert not result.ok and message in result.error
+    assert path.read_bytes() == original
+
+
+def test_changed_or_shared_notebook_is_never_overwritten(tmp_path, monkeypatch):
+    path = tmp_path / "report.ipynb"
+    make_notebook(path, ["print('report')"])
+
+    async def edit(*args):
+        make_notebook(path, ["print('editor changes')"])
+
+    monkeypatch.setattr(rn, "_execute", edit)
+    with pytest.raises(ValueError, match="changed during execution"):
+        rn._execute_in_place(path, 60, 1)
+    assert "editor changes" in path.read_text("utf-8")
+    (tmp_path / "other.ipynb").hardlink_to(path)
+    with pytest.raises(ValueError, match="shared notebook"):
+        rn._execute_in_place(path, 60, 1)
 
 
 def test_captions_are_grouped_per_notebook_in_order(isolated_output, monkeypatch) -> None:
@@ -173,12 +167,17 @@ def test_final_cell_only_and_failed_rerun_replaces_old_summary(isolated_output, 
     nb = nb_dir / "report.ipynb"
     make_notebook(nb, ["print('setup noise')", "print('FINAL RESULTS')"])
     assert rn.run_one("report").ok
+    successful = nb.read_bytes()
+    assert rn.main(["--summaries-only"]) == 0
+    assert nb.read_bytes() == successful
     assert rn._captured_text("report") == "FINAL RESULTS\n"
     rn.write_all_results(("report",))
     # Rebuilding must not erase stdout from the prior execution.
     assert "FINAL RESULTS" in rn.write_all_results(("report",)).read_text()
     make_notebook(nb, ["raise RuntimeError('failed rerun')"])
+    original = nb.read_bytes()
     assert not rn.run_one("report").ok
+    assert nb.read_bytes() == original
     assert "FAILED" in rn._captured_text("report")
     assert "FINAL RESULTS" not in rn._captured_text("report")
     assert not (figures_dir("report") / rn.STDOUT_FILE).exists()
@@ -200,8 +199,11 @@ def test_partial_rerun_keeps_other_notebooks_reports(isolated_output, monkeypatc
     for name in ("experiment1/report", "experiment2/report"):
         make_notebook(nb_dir / f"{name}.ipynb", [f"print('summary {name}')"])
     assert all(r.ok for r in rn.run_all())
+    other = nb_dir / "experiment2/report.ipynb"
+    untouched = other.read_bytes()
     make_notebook(nb_dir / "experiment1/report.ipynb", ["print('updated first')"])
     assert all(r.ok for r in rn.run_all(("experiment1/report",)))
+    assert other.read_bytes() == untouched
     text = rn.all_results_path().read_text()
     assert "updated first" in text and "summary experiment2/report" in text
     assert text.index("## experiment1/report") < text.index("## experiment2/report")
@@ -210,37 +212,53 @@ def test_partial_rerun_keeps_other_notebooks_reports(isolated_output, monkeypatc
 @pytest.mark.slow
 @pytest.mark.parametrize("name", ["smoke", "analysis/group/smoke"])
 def test_end_to_end_a_notebook_saves_its_own_figure(isolated_output, monkeypatch, name) -> None:
-    """The property the whole design rests on: the NOTEBOOK writes the files, so a runner
-    execution and an interactive Run All produce the same thing.
-
-    `run_one` executes a fresh interpreter; the storage environment is inherited so output
-    stays isolated. A separate test covers concurrent supervision and partial reports.
-    """
-    from src.utils.paths import REPO_ROOT, figures_dir
+    """Both flat and nested reports run where authors edit them, with one inline preview."""
+    from src.utils.paths import figures_dir, outputs_dir
 
     nb_dir = isolated_output / "notebooks"
     monkeypatch.setattr(rn, "notebooks_dir", lambda: nb_dir)
-    make_notebook(
-        nb_dir / f"{name}.ipynb",
-        [
-            "import sys\n"
-            f"sys.path.insert(0, r{str(REPO_ROOT)!r})\n"
-            "import matplotlib.pyplot as plt\n"
-            "from src.visualize import figures, style\n"
-            "style.apply()\n"
-            f"save = figures.FigureSaver({name!r})\n"
-            "fig, ax = plt.subplots(figsize=style.figsize(style.WIDTH_HALF))\n"
-            "ax.plot([0, 1], [0, 1])\n"
-            "save(fig, 'line', caption='A line from (0,0) to (1,1).')\n"
-            "print('SMOKE SUMMARY: 1 figure')\n"
-        ],
-    )
+    path = nb_dir / f"{name}.ipynb"
+    source = [
+        "import sys, os\n"
+        "from pathlib import Path\n"
+        f"assert Path.cwd() == Path({str(path.parent)!r})\n"
+        f"assert Path(sys.executable) == Path({sys.executable!r})\n"
+        "assert os.environ['OMP_NUM_THREADS'] == '1'\n"
+        "import matplotlib.pyplot as plt\n"
+        "from src.visualize import figures, style\n"
+        "style.apply()\n"
+        f"save = figures.FigureSaver({name!r})\n"
+        "fig, ax = plt.subplots(figsize=style.figsize(style.WIDTH_HALF))\n"
+        "ax.plot([0, 1], [0, 1])\n"
+        "_ = save(fig, 'line', caption='A line from (0,0) to (1,1).')",
+        "print('SMOKE SUMMARY: 1 figure')",
+    ]
+    make_notebook(path, source)
+    nb = nbformat.read(path, as_version=4)
+    nb.cells.insert(0, nbformat.v4.new_markdown_cell("# Findings"))
+    nb.cells.append(nbformat.v4.new_code_cell(""))
+    nb.metadata["study"] = "Example"
+    nbformat.write(nb, path)
     result = rn.run_one(name)
     assert result.ok, result.error
     assert result.n_figures == 1
+    executed = nbformat.read(path, as_version=4)
+    assert executed.cells[0] == nb.cells[0]
+    assert executed.metadata.study == "Example"
+    assert [c.source for c in executed.cells[1:3]] == source
+    assert [c.execution_count for c in executed.cells[1:]] == [1, 2, None]
+    assert "SMOKE SUMMARY" in executed.cells[2].outputs[0].text
+    previews = [
+        o.data["image/png"] for o in executed.cells[1].outputs if "image/png" in o.get("data", {})
+    ]
+    assert len(previews) == 1
+    with Image.open(io.BytesIO(base64.b64decode(previews[0]))) as png:
+        assert png.info["dpi"][0] == pytest.approx(style.INLINE_DPI, abs=0.1)
     folder = figures_dir(name)
     assert (folder / "01_line.pdf").is_file()
-    assert not list(folder.glob("*.png"))  # PDF only
+    assert not list(outputs_dir().rglob("*.png"))
+    assert not list(outputs_dir().rglob("*.ipynb"))
+    assert list(nb_dir.rglob("*.ipynb")) == [path]
 
     from src.utils.paths import all_results_path, captions_path
 
