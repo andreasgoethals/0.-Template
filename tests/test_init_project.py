@@ -135,6 +135,15 @@ def test_private_notes_are_excluded_from_initialization(initializer, tmp_path, c
     assert public.read_text() == "Example"
 
 
+@pytest.mark.parametrize("name", ["aux", "AuX.tex", "AUX .out", "con", "NUL", "LPT1.pdf"])
+def test_reserved_paper_folder_is_rejected_before_writing(initializer, tmp_path, name):
+    readme = tmp_path / "README.md"
+    readme.write_text(token("PROJECT_NAME"))
+    with pytest.raises(SystemExit, match="Windows device"):
+        initializer.main(["My Study", "--paper-name", name])
+    assert readme.read_text() == token("PROJECT_NAME")
+
+
 def test_names_and_credential_url(initializer, tmp_path):
     metadata = tmp_path / "pyproject.toml"
     metadata.write_text('name = "' + token("PACKAGE_NAME") + '"')

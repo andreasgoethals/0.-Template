@@ -158,10 +158,14 @@ def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
             not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_ .-]{0,99}", name)
             or name.endswith((" ", "."))
             or name.casefold() == "_shared"
-            or re.fullmatch(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?", name)
+            # Windows recognizes device names even with spaces before an extension.
+            or re.fullmatch(
+                r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])", name.partition(".")[0].rstrip()
+            )
         ):
             raise SystemExit(
-                "Use portable folder names with letters, digits, spaces, dots, _ or -."
+                "Use portable folder names with letters, digits, spaces, dots, _ or -. "
+                "Avoid Windows device names such as AUX, CON and NUL."
             )
     if not NAME_RE.fullmatch(package) or not project[0].isalpha():
         raise SystemExit("Use a letter first and a simple package name.")

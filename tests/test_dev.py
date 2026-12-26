@@ -28,6 +28,7 @@ def test_preview_is_inert_and_does_not_dump_the_environment(study, monkeypatch, 
     report = json.loads(data)
     assert Path(report["PROJECT_WORK_DIR"]) == study
     assert Path(report["UV_PROJECT_ENVIRONMENT"]) == study / ".venv"
+    assert Path(report["PAPER_BUILD_DIR"]) == study / "build/paper"
     assert Path(report["UV_CACHE_DIR"]) == Path.home() / "Project Work/_Shared/Package Cache/uv"
     assert not study.exists()
 

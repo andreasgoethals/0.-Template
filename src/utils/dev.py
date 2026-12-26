@@ -74,9 +74,13 @@ def locations():
     """Inspect routes without creating work, caches or a virtual environment."""
     work = paths.work_dir()
     routes = {key: paths.checked_child(work, name) for key, name in WORK_PATHS.items()}
+    build_root = work
     if run := os.environ.get("PROJECT_RUN_DIR"):
         scratch = _agent_scratch(work, run)
         routes.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), scratch))
+        build_root = scratch
+    # Keep TeX output and auxiliary files together. AUX is a Windows device name.
+    routes["PAPER_BUILD_DIR"] = paths.checked_child(build_root, "build/paper")
     routes["UV_CACHE_DIR"] = paths.uv_cache_dir(work)
     routes["PROJECT_WORK_DIR"] = work
     return routes

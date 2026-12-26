@@ -28,7 +28,8 @@ git ls-files --stage -- vsc-library
 
 Review the repository URL, author, licence and package name. The paper folder is a sibling of
 the repository. Its name defaults to the display name followed by ` Paper`, for example
-`My Study Paper/` beside `MyStudy/`. Create it when needed. The initializer only fills in
+`My Study Paper/` beside `MyStudy/`. Create it when needed. See [Paper builds](#paper-builds)
+for the separate build directory. The initializer only fills in
 the project metadata and source placeholders. See `python -B _template/init_project.py --help`
 for naming options.
 
@@ -61,6 +62,7 @@ python -B -m src.utils.dev paths
 | `.venv/` inside that workspace | Created on demand by `sync`, `run` or `check`. Packages are copied from the cache. |
 | `cache/`, `temp/` and `tests/` inside the workspace | Tool caches, temporary files and coverage data. |
 | `models/` inside the workspace | Replaceable model downloads. Hugging Face authentication stays under the user's control. |
+| `build/paper/` inside the workspace or current managed run | Optional manuscript build files. The launcher reports this path as `PAPER_BUILD_DIR`. |
 | `~/Project Work/_Shared/Package Cache/uv` | Shared download and build cache. Each project keeps its own environment and lock. |
 
 Run the first lock or sync from the main checkout to register its absolute path in
@@ -75,7 +77,8 @@ set `PROJECT_WORK_DIR` consistently from first use. A checkout-specific override
 its computed location. Use separate absolute physical paths outside repositories and
 synchronized folders. Stop on a missing parent registration, conflicting owner or link.
 
-Create the initial dependency lock once for a new study. Inspect `uv.lock` and keep it in Git.
+Create the initial dependency lock once for a new study. Review the resolved dependencies,
+run the checks below and commit `uv.lock` with the initialized project.
 
 ```sh
 python -B -m src.utils.dev lock --python 3.12
@@ -131,6 +134,23 @@ as modules from the checkout root so `src.*` imports resolve.
 
 After validating a new study, remove `_template/` and describe the research question,
 approved inputs, reproduction commands and expected outputs in the README and public guides.
+
+## Paper builds
+
+Keep the manuscript in its sibling folder. Run `python -B -m src.utils.dev paths` from the
+checkout and use the absolute `PAPER_BUILD_DIR` it reports for both LaTeX output and auxiliary
+files. Check editor and `latexmk` settings for conflicting paths. Windows reserves names such
+as `aux`, even with an extension. A file named `main.aux` is safe.
+
+For example, with `latexmk` installed, run the following from the manuscript folder. Replace
+both paths with the same reported directory and use your manuscript's entry point.
+
+```sh
+latexmk -pdf -outdir="ABSOLUTE_PATH/build/paper" -auxdir="ABSOLUTE_PATH/build/paper" main.tex
+```
+
+In a managed run the build directory is inside scratch. Verify the PDF and save any approved
+deliverable with the manuscript before the run ends. Keep intermediates out of both source folders.
 
 ## Project layout
 

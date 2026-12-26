@@ -250,6 +250,10 @@ def test_managed_run_keeps_child_temp_out_of_shared_folders(workstation, monkeyp
         monkeypatch.setenv("PROJECT_RUN_DIR", str(scratch))
         env = dev.environment()
         assert all(Path(env[key]) == scratch for key in ("TEMP", "TMP", "TMPDIR"))
+        build = Path(env["PAPER_BUILD_DIR"])
+        assert build == scratch / "build/paper"
+        build.mkdir(parents=True)
+        (build / "main.aux").touch()
         assert env["UV_LINK_MODE"] == "copy"
         (Path(env["TEMP"]) / "child.tmp").touch()
         for invalid in (scratch.parent, workstation / "other", scratch / "missing"):
@@ -257,6 +261,7 @@ def test_managed_run_keeps_child_temp_out_of_shared_folders(workstation, monkeyp
             with pytest.raises(ValueError, match="PROJECT_RUN_DIR"):
                 dev.environment()
     assert not scratch.parent.exists()
+    assert not build.exists()
     monkeypatch.setenv("PROJECT_RUN_DIR", str(scratch))
     with pytest.raises(ValueError, match="PROJECT_RUN_DIR"):
         dev.environment()

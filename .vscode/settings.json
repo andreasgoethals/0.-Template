@@ -26,9 +26,9 @@
   // 100 columns, matching [tool.ruff] line-length in pyproject.toml.
   "editor.rulers": [100],
 
-  // Notebooks run from the repository root, as `python -m src.utils.run_notebooks` does.
-  // Without this a notebook's cwd is notebooks/ and `from src...` fails only interactively —
-  // the worst kind of difference, because interactive is where figures are iterated on.
+  // Interactive kernels import src from the checkout root. The batch runner starts beside
+  // each notebook and supplies the same import root via PYTHONPATH. Use src.utils.paths
+  // for inputs and exports so both modes resolve the same files.
   "jupyter.notebookFileRoot": "${workspaceFolder}",
 
   // Exclude shared reference libraries from ordinary project-code searches and analysis.
