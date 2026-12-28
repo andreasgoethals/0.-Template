@@ -1,3 +1,57 @@
+# Local credentials and overrides. Only use placeholders in examples.
+*.env
+*.env.*
+!*.env.example
+!*.env.sample
+!*.env.template
+.envrc
+.envrc.local
+.netrc
+_netrc
+.pypirc
+.git-credentials
+**/.aws/credentials
+**/.kaggle/kaggle.json
+id_rsa
+id_ed25519
+id_ecdsa
+client_secret.json
+client_secret_*.json
+service-account.json
+service-account-*.json
+.secrets
+secrets/
+credentials.json
+credentials.toml
+credentials.txt
+credentials.yaml
+credentials.yml
+*.credentials.json
+*.credentials.toml
+*.credentials.txt
+*.credentials.yaml
+*.credentials.yml
+secrets.json
+secrets.toml
+secrets.txt
+secrets.yaml
+secrets.yml
+*.secrets.json
+*.secrets.toml
+*.secrets.txt
+*.secrets.yaml
+*.secrets.yml
+*.local.json
+*.local.toml
+*.local.yaml
+*.local.yml
+*.token
+*.pem
+*.key
+*.ppk
+*.pfx
+*.p12
+
 # Private working notes and local assistant settings. Only documentation/ is public.
 /docs/
 /.agents/
@@ -44,8 +98,13 @@ history.md
 *.safetensors
 *.npz
 *.sif
+*.onnx
+*.h5
+*.npy
+/models/
 /runtimes/
 /cache/
+/agents/
 
 # Environments and tool caches
 __pycache__/
@@ -61,6 +120,7 @@ dist/
 .ruff_cache/
 .mypy_cache/
 .coverage
+.coverage.*
 htmlcov/
 .ipynb_checkpoints/
 
@@ -80,18 +140,3 @@ htmlcov/
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Local secrets and overrides
-.env
-.env.*
-*.pem
-*.key
-*.pfx
-*.p12
-*.onnx
-*.h5
-*.npy
-/models/
-/agents/
-.coverage.*
-*.local.yaml

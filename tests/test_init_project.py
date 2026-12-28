@@ -120,6 +120,16 @@ def test_private_notes_are_excluded_from_initialization(initializer, tmp_path, c
         ".gemini/rules/example.md",
         ".github/copilot-instructions.md",
         ".env.local",
+        "config/dev.env",
+        ".netrc",
+        "id_ed25519",
+        ".aws/credentials",
+        ".secrets/key.txt",
+        "secrets/example.txt",
+        "config/credentials.yml",
+        "config/secrets.txt",
+        "config/dev.secrets.toml",
+        "settings.local.json",
         "settings.local.yaml",
     ]:
         path = tmp_path / name
@@ -133,6 +143,19 @@ def test_private_notes_are_excluded_from_initialization(initializer, tmp_path, c
         out = capsys.readouterr().out
         assert "PRIVATE_TOKEN" not in out and "docs/" not in out
     assert public.read_text() == "Example"
+
+
+def test_author_defaults_are_generic_and_can_be_overridden(initializer, tmp_path, monkeypatch):
+    monkeypatch.setattr(initializer, "detected_repo_url", lambda: "")
+    doc = tmp_path / "README.md"
+    fields = "|".join(token(key) for key in ["AUTHOR", "EMAIL", "REPO_URL"])
+    doc.write_text(fields)
+    assert initializer.main(["Study"]) == 0
+    expected = "Project contributors|contact@example.invalid|https://example.invalid/Study"
+    assert doc.read_text() == expected
+    doc.write_text(fields)
+    assert initializer.main(["Study", "--author", "Team", "--email", "team@example.org"]) == 0
+    assert doc.read_text().startswith("Team|team@example.org|")
 
 
 @pytest.mark.parametrize("name", ["aux", "AuX.tex", "AUX .out", "con", "NUL", "LPT1.pdf"])

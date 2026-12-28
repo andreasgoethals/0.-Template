@@ -24,8 +24,8 @@ from urllib.parse import urlsplit
 #: `parents[1]`, because this file is `<repo>/_template/init_project.py`.
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
-DEFAULT_AUTHOR = "Andreas Goethals"
-DEFAULT_EMAIL = "andreas.goethals@kuleuven.be"
+DEFAULT_AUTHOR = "Project contributors"
+DEFAULT_EMAIL = "contact@example.invalid"
 GITHUB_OWNER = "andreasgoethals"
 
 #: File types whose text is substituted. The guard is for the day someone adds an image — a
@@ -60,7 +60,18 @@ PRIVATE_FILES = {
     "vsc.md",
     "history.md",
     "copilot-instructions.md",
+    ".git-credentials",
+    ".netrc",
+    "_netrc",
+    ".pypirc",
+    ".secrets",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
 }
+PRIVATE_CONFIG = re.compile(r"(?:.*\.)?(?:local|credentials|secrets)\.(?:json|toml|txt|ya?ml)")
+PRIVATE_SUFFIXES = (".env", ".token", ".pem", ".key", ".ppk", ".pfx", ".p12")
+
 SKIP_DIRS = frozenset(
     {
         ".git",
@@ -69,6 +80,10 @@ SKIP_DIRS = frozenset(
         ".gemini",
         ".codex",
         ".cursor",
+        ".aws",
+        ".kaggle",
+        ".secrets",
+        "secrets",
         "docs",
         "_template",
         "tfm-library",
@@ -176,7 +191,7 @@ def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
     remote = urlsplit(origin)
     if remote.hostname == "github.com" and remote.path.casefold() == f"/{GITHUB_OWNER}/0.-template":
         raise SystemExit("Origin points to the source template. Clone the new project first.")
-    url = args.repo_url or origin or f"https://github.com/{GITHUB_OWNER}/{repo.replace(' ', '-')}"
+    url = args.repo_url or origin or f"https://example.invalid/{repo.replace(' ', '-')}"
     parsed = urlsplit(url)
     if (
         parsed.scheme != "https"
@@ -201,8 +216,7 @@ def derive(project: str, args: argparse.Namespace) -> dict[str, str]:
         # One sentence, reused in the README's opening line and pyproject's `description` —
         # so an agent initialises in one command instead of editing two files and getting them
         # slightly different.
-        "DESCRIPTION": args.description
-        or f"{project} — PhD research, KU Leuven: machine learning on tabular data.",
+        "DESCRIPTION": args.description or f"Research project for {project}.",
         "YEAR": str(today.year),
         # DD-MM-YYYY: the changelog convention. Not ISO, deliberately — one format everywhere.
         "DATE": today.strftime("%d-%m-%Y"),
@@ -238,7 +252,13 @@ def text_files() -> list[Path]:
         ]
         for name in files:
             key = name.casefold()
-            if key in PRIVATE_FILES or key.startswith(".env") or key.endswith(".local.yaml"):
+            if (
+                key in PRIVATE_FILES
+                or PRIVATE_CONFIG.fullmatch(key)
+                or key.startswith(".env")
+                or key.endswith(PRIVATE_SUFFIXES)
+                or ".env." in key
+            ):
                 continue
             path = base / name
             if not path.is_symlink() and (
@@ -332,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--repo-url",
         default=None,
-        help=f"default: this checkout's `origin`, else https://github.com/{GITHUB_OWNER}/<project>",
+        help="default: this checkout's `origin`, otherwise a placeholder URL",
     )
     parser.add_argument("--dry-run", action="store_true", help="report, write nothing")
     args = parser.parse_args(argv)

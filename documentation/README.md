@@ -26,7 +26,9 @@ git diff
 git ls-files --stage -- vsc-library
 ```
 
-Review the repository URL, author, licence and package name. The paper folder is a sibling of
+Use `--author` and `--email` to replace the generic contributor and contact placeholders with
+approved public metadata. Without an origin, supply `--repo-url` to replace the placeholder URL.
+Review the URL, author, licence and package name. The paper folder is a sibling of
 the repository. Its name defaults to the display name followed by ` Paper`, for example
 `My Study Paper/` beside `MyStudy/`. Create it when needed. See [Paper builds](#paper-builds)
 for the separate build directory. The initializer only fills in
@@ -83,6 +85,21 @@ run the checks below and commit `uv.lock` with the initialized project.
 ```sh
 python -B -m src.utils.dev lock --python 3.12
 ```
+
+## Credentials
+
+The template and its tests need no credentials. If a study requires a key, supply it only to
+the process that needs it. In that operation, call `src.utils.credentials.require_secret("SERVICE_TOKEN")`
+with the actual variable name. The helper reads the current process environment and raises
+`RuntimeError` for an absent, empty or whitespace-only value. It does not load files or sign in.
+
+For model downloads, use the provider's client. Prefer a token already supplied to the
+process, then let the client use an existing authorized sign-in. Keep public downloads
+usable without a token and store authentication separately from model caches.
+
+Use placeholders only in examples such as `.env.example`. Never put keys in project files,
+command arguments, notebooks or logs. Review staged changes before committing. Git ignore
+rules do not protect files already tracked.
 
 ## Running the checks
 

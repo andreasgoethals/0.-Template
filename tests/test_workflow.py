@@ -12,13 +12,23 @@ from src.utils import clean_run, config, dev, paths
 from src.utils.credentials import require_secret
 
 
-def test_secret(monkeypatch, capsys):
+@pytest.mark.parametrize("missing", [None, "", " \t "])
+def test_secret_is_read_only_when_needed(monkeypatch, capsys, caplog, missing):
     name = "SYNTHETIC_API_KEY"
-    monkeypatch.delenv(name, raising=False)
-    with pytest.raises(RuntimeError, match=name):
+    value = " fictional value "
+    monkeypatch.setenv(name, value)
+    assert require_secret(name) == value
+    if missing is None:
+        monkeypatch.delenv(name)
+    else:
+        monkeypatch.setenv(name, missing)
+    with pytest.raises(RuntimeError, match=name) as error:
         require_secret(name)
-    monkeypatch.setenv(name, "fictional")
-    assert require_secret(name) == "fictional"
+    assert "fictional" not in str(error.value)
+    with pytest.raises(ValueError) as invalid:
+        require_secret(value)
+    assert "fictional" not in str(invalid.value)
+    assert "fictional" not in caplog.text
     assert capsys.readouterr() == ("", "")
 
 
@@ -149,9 +159,13 @@ def test_claim_and_routing(tmp_path, monkeypatch, workstation):
 def test_git_exceptions_and_tracked_files(git_scratch, monkeypatch):
     tmp_path = git_scratch
     monkeypatch.setenv("GIT_CONFIG_COUNT", "0")
+    # Global Git exclusions must not hide gaps in a fresh clone.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
     def git(*args):
-        return subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, text=True)
+        command = ["git", "-c", f"core.excludesFile={os.devnull}", *args]
+        return subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
 
     assert git("init").returncode == 0
     (tmp_path / ".gitignore").write_bytes((paths.REPO_ROOT / ".gitignore").read_bytes())
@@ -169,6 +183,29 @@ def test_git_exceptions_and_tracked_files(git_scratch, monkeypatch):
         "checkpoints/test.bin",
         "models/download",
         "sub/.env",
+        ".env",
+        ".env.local",
+        "config/dev.env",
+        ".envrc.local",
+        ".netrc",
+        ".git-credentials",
+        "config/.aws/credentials",
+        ".kaggle/kaggle.json",
+        "id_ed25519",
+        "client_secret_test.json",
+        "service-account-test.json",
+        ".secrets/key.txt",
+        "secrets/key.txt",
+        "credentials.json",
+        "config/dev.credentials.json",
+        "config/dev.credentials.yml",
+        "config/secrets.toml",
+        "config/secrets.txt",
+        "config/dev.secrets.yaml",
+        "settings.local.yml",
+        "config/service.token",
+        "config/private.pem",
+        "output/.env.example",
         "docs/unlisted/notes.md",
         "docs/HISTORY.md",
         "docs/any-file.yaml",
@@ -189,15 +226,22 @@ def test_git_exceptions_and_tracked_files(git_scratch, monkeypatch):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
         assert git("check-ignore", "-q", name).returncode == 0
-    (tmp_path / "documentation").mkdir()
     for name in (
         "output/All_Results.md",
         "output/CAPTIONS.md",
         "notebooks/group/report.ipynb",
         "uv.lock",
         "documentation/README.md",
+        ".env.example",
+        ".env.sample",
+        "config/dev.env.template",
+        "config/credentials.example.json",
+        "config/secrets.example.yaml",
+        "src/utils/credentials.py",
     ):
-        (tmp_path / name).touch()
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
         assert git("check-ignore", "-q", name).returncode == 1
         assert git("add", name).returncode == 0
         assert git("ls-files", "--error-unmatch", name).returncode == 0
