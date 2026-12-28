@@ -175,6 +175,18 @@ The supplied [Slurm script](../scripts/slurm/job.slurm) and [submitter](../src/u
 target Leuven Tier-2. For studies using VSC, Leuven holds the complete, authoritative project.
 Sofia provides temporary compute space and requires a separate launcher and storage layout.
 
+On Leuven each launch creates a private workspace on writable node-local scratch or, if
+unavailable, native `VSC_SCRATCH`. The launcher puts `CUDA_CACHE_PATH`, `TRITON_CACHE_DIR`,
+`TORCHINDUCTOR_CACHE_DIR` and `TORCH_EXTENSIONS_DIR` in separate directories under
+`$WORK/cache/`. Every attempt starts with empty caches. Stage required models and inputs
+on persistent storage independently.
+
+The launcher passes the paths through `APPTAINERENV_` into `apptainer exec --cleanenv`.
+Both the preflight and the `srun` task check the effective paths, ownership and write access
+inside the image before starting Python. The image needs `/bin/sh`, `printenv`, `mktemp`
+and `rm`. If a check fails, inspect the reported variable, scratch permissions and bind
+mounts. Run a small Slurm test with the actual image and device before scaling up.
+
 On Sofia, fetch code directly from Git at the published commit with its pinned submodules.
 Build the environment there. Obtain every required input independently from an approved source
 and verify it against the project record. Block the run if any input is unavailable or unverified.

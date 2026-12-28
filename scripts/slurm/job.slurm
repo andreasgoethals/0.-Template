@@ -43,7 +43,7 @@ export VSC_DATA="$DATA"
 for protected in "$DATA" "${VSC_HOME:-}" "${VSC_SCRATCH:-}" "${VSC_SCRATCH_NODE:-}" \
                  "${VSC_SCRATCH_GPFS1:-}" "${VSC_SCRATCH_LUSTRE1:-}"; do
     [[ -n "$protected" ]] || continue
-    protected=$(realpath "$protected")
+    protected=$(realpath -m -- "$protected")
     if [[ "$VSC_PROJECT_ROOT/" == "$protected/"* || "$protected/" == "$VSC_PROJECT_ROOT/"* ]]; then
         echo "PROJECT must be separate from DATA/HOME/SCRATCH." >&2; exit 2
     fi
@@ -56,37 +56,91 @@ cd "$REPO"
 [[ -z "$(git ls-files --others --exclude-standard -- src scripts config)" ]] || { echo "Untracked source." >&2; exit 2; }
 git diff --quiet HEAD || { echo "Tracked files or submodule pins changed." >&2; exit 2; }
 
-module load TODO_apptainer_module  # validate the host runtime/driver on the target nodes
 REPORTS="$DATA/{{REPO_NAME}}/output"
-# Resolve site mount aliases on the host before exporting container paths.
-if [[ -n "${VSC_SCRATCH_NODE:-}" ]]; then
-    VSC_SCRATCH_NODE=$(realpath -e "$VSC_SCRATCH_NODE")
-else
-    VSC_SCRATCH=$(realpath -e "${VSC_SCRATCH:?}")
-fi
-WORK_ROOT="${VSC_SCRATCH_NODE:-${VSC_SCRATCH:?}}/{{REPO_NAME}}"
-[[ ! -L "$WORK_ROOT" && ! -L "$ASSETS" && ! -L "$REPORTS" ]] || { echo "Refusing linked project directories." >&2; exit 2; }
-mkdir -p "$REPORTS" "$WORK_ROOT"
-WORK=$(mktemp -d "$WORK_ROOT/${SLURM_JOB_ID:?}_${SLURM_ARRAY_TASK_ID:-single}_XXXXXX")
-export TMPDIR="$WORK/tmp" XDG_CACHE_HOME="$WORK/cache" HF_HOME="$WORK/cache/huggingface"
-export APPTAINER_CACHEDIR="$WORK/apptainer-cache" APPTAINER_TMPDIR="$WORK/tmp"
-mkdir -p "$TMPDIR" "$XDG_CACHE_HOME"
+[[ ! -L "$ASSETS" && ! -L "$REPORTS" ]] || { echo "Refusing linked project directories." >&2; exit 2; }
+[[ ${SLURM_JOB_ID:-} =~ ^[0-9]+$ && ${SLURM_ARRAY_TASK_ID:-0} =~ ^[0-9]+$ ]] || {
+    echo "Invalid Slurm job or array task ID." >&2; exit 2
+}
+
+# Resolve site aliases before checking containment. Each attempt owns a fresh directory.
+reserve_workspace() {
+    local key root protected path
+    for key in VSC_SCRATCH_NODE VSC_SCRATCH; do
+        [[ ${!key:-} == /* ]] || continue
+        root=$(realpath -e -- "${!key}" 2>/dev/null) || continue
+        [[ "$root" != / && -d "$root" && -w "$root" && -x "$root" ]] || continue
+        WORK_ROOT="$root/{{REPO_NAME}}"
+        for protected in "$HOME" "${VSC_HOME:-}" "$DATA" "$VSC_PROJECT_ROOT"; do
+            [[ -d "$protected" ]] || continue
+            path=$(realpath -e -- "$protected") || return 2
+            [[ "$WORK_ROOT/" != "$path/"* ]] || continue 2
+        done
+        [[ ! -L "$WORK_ROOT" ]] || continue
+        mkdir -p -- "$WORK_ROOT" || continue
+        [[ $(realpath -e -- "$WORK_ROOT") == "$WORK_ROOT" ]] || continue
+        WORK=$(mktemp -d -- "$WORK_ROOT/${SLURM_JOB_ID}_${SLURM_ARRAY_TASK_ID:-single}_XXXXXXXX") || continue
+        export "$key=$root"
+        if [[ "$key" == VSC_SCRATCH ]]; then export VSC_SCRATCH_NODE=""; fi
+        return 0
+    done
+    echo "No usable node-local or native scratch for a private workspace." >&2
+    return 2
+}
+reserve_workspace
+mkdir -p -- "$REPORTS"
+
+# One source of truth for host exports, clean-container overrides and runtime checks.
+readonly -a cache_paths=(
+    TMPDIR="$WORK/tmp" XDG_CACHE_HOME="$WORK/cache"
+    CUDA_CACHE_PATH="$WORK/cache/nvidia" TRITON_CACHE_DIR="$WORK/cache/triton"
+    TORCHINDUCTOR_CACHE_DIR="$WORK/cache/inductor" TORCH_EXTENSIONS_DIR="$WORK/cache/extensions"
+    HF_HOME="$WORK/cache/huggingface" TORCH_HOME="$WORK/cache/torch"
+    PIP_CACHE_DIR="$WORK/cache/pip" MPLCONFIGDIR="$WORK/cache/matplotlib"
+)
+route_caches() {
+    local setting
+    export APPTAINER_CACHEDIR="$WORK/apptainer-cache" APPTAINER_TMPDIR="$WORK/apptainer-tmp"
+    mkdir -p -- "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR" "${cache_paths[@]#*=}"
+    for setting in "${cache_paths[@]}"; do
+        export "$setting" "APPTAINERENV_$setting"
+    done
+}
+route_caches
+module load TODO_apptainer_module  # validate the host runtime/driver on the target nodes
+route_caches  # Module initialization may have replaced host or container settings.
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:?}" MKL_NUM_THREADS="$SLURM_CPUS_PER_TASK"
 export OPENBLAS_NUM_THREADS="$SLURM_CPUS_PER_TASK" BLIS_NUM_THREADS="$SLURM_CPUS_PER_TASK"
 export NUMEXPR_NUM_THREADS="$SLURM_CPUS_PER_TASK" OMP_MAX_ACTIVE_LEVELS=1
 
 # Host user-site packages must not silently supply dependencies missing from the image.
-export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR="$WORK/mpl"
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
 # Carry only explicit paths, resource identity and thread settings into the immutable image.
-for name in "{{PROJECT_UPPER}}_PROJECT_ROOT" VSC_DATA VSC_PROJECT_ROOT VSC_SCRATCH VSC_SCRATCH_NODE TMPDIR XDG_CACHE_HOME HF_HOME \
+for name in "{{PROJECT_UPPER}}_PROJECT_ROOT" VSC_DATA VSC_PROJECT_ROOT VSC_SCRATCH VSC_SCRATCH_NODE \
             OMP_NUM_THREADS MKL_NUM_THREADS OPENBLAS_NUM_THREADS BLIS_NUM_THREADS NUMEXPR_NUM_THREADS \
-            OMP_MAX_ACTIVE_LEVELS PYTHONDONTWRITEBYTECODE MPLCONFIGDIR PYTHONNOUSERSITE CUDA_VISIBLE_DEVICES ${!SLURM_@}; do
+            OMP_MAX_ACTIVE_LEVELS PYTHONDONTWRITEBYTECODE PYTHONNOUSERSITE CUDA_VISIBLE_DEVICES ${!SLURM_@}; do
     if [[ -v "$name" ]]; then export "APPTAINERENV_$name=${!name}"; fi
 done
 runner=(apptainer exec --cleanenv --bind "$REPO:$REPO:ro" --bind "$REPORTS:$REPORTS:rw"
         --bind "$ASSETS:$ASSETS" --bind "$WORK_ROOT:$WORK_ROOT")
 if [[ -n "${SLURM_JOB_GPUS:-}" || -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then runner+=(--nv); fi
-runner+=("$RUNTIME" python)
+# Carry expectations as arguments, independently of the environment. Check again in
+# the srun task, where the effective mounts or overrides may differ from preflight.
+runner+=("$RUNTIME" /bin/sh -eu -c '
+    while [ "$1" != -- ]; do
+        name=${1%%=*}
+        expected=${1#*=}
+        shift
+        if [ "$(printenv "$name")" != "$expected" ] || ! [ -O "$expected" ] ||
+           [ "$(cd -P "$expected" && pwd -P)" != "$expected" ] ||
+           ! probe=$(mktemp "$expected/.write-check.XXXXXXXX"); then
+            echo "Missing, redirected or unwritable job directory for $name" >&2
+            exit 2
+        fi
+        rm -- "$probe"
+    done
+    shift
+    exec python "$@"
+' verify-job-paths "${cache_paths[@]}" --)
 "${runner[@]}" -c 'from src.utils.paths import describe; print(describe())'
 echo "commit=$EXPECTED_COMMIT runtime=$RUNTIME workspace=$WORK"
 # The application publishes periodically and on completion. A shell trap cannot prove safe cleanup.
